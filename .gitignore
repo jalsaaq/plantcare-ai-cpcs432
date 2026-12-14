@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+*.pyc
+Final_Submission_Dec19/
+_private_notes/
+data_cache/
+.DS_Store
+*.tmp
+
+# Local slides, paper scripts, and internal notes
+Speaking_Script_and_QA.md
+Demo_Video_Guide.md
+PlantCare_AI_Final_Presentation.pptx
+build_ieee_paper.py
+generate_paper_figures.py
+generate_pptx.py
+generate_charts.py
+create_colab_notebook.py
+verify_app.py
+assets/

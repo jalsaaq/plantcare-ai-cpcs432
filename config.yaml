@@ -1,0 +1,151 @@
+project:
+  name: "PlantCare AI"
+  title: "Tomato Leaf Disease Classification, Detection, and Segmentation"
+  course: "CPCS-432 Artificial Intelligence (II)"
+  institution: "King Abdulaziz University"
+  instructor: "Dr. Arwa Basbrain"
+  contribution_option: "Option 2 - Multi-Model Framework"
+
+paths:
+  weights_dir: "weights"
+  sample_images_dir: "sample_images"
+  splits_csv: "data_splits/tomato_A1_split_and_folds.csv"
+  plantseg_table_csv: "data_splits/tomato_plantseg_table.csv"
+  plantseg_boxes_csv: "data_splits/tomato_plantseg_boxes.csv"
+  option2_results: "option2_results.json"
+  verified_metrics: "verified_metrics.json"
+
+validation:
+  max_upload_mb: 10
+  allowed_extensions: [".jpg", ".jpeg", ".png", ".webp"]
+
+classes:
+  binary: ["Healthy", "Diseased"]
+  plantseg_diseases:
+    - "bacterial_leaf_spot"
+    - "early_blight"
+    - "late_blight"
+    - "leaf_mold"
+    - "mosaic_virus"
+    - "septoria_leaf_spot"
+    - "yellow_leaf_curl_virus"
+
+classification:
+  a2_models:
+    efficientnet_b0:
+      display_name: "EfficientNetB0"
+      member: "Renad Almadani"
+      input_size: 224
+      dropout: 0.4
+      weight_file: "cls_efficientnet_b0.pth"
+      gradcam_supported: true
+    densenet121:
+      display_name: "DenseNet121"
+      member: "Aisha Mughrbil"
+      input_size: 224
+      dropout: 0.4
+      weight_file: "cls_densenet121.pth"
+      gradcam_supported: true
+    resnet50:
+      display_name: "ResNet50"
+      member: "Jana Alsaaq"
+      input_size: 224
+      dropout: 0.4
+      weight_file: "cls_resnet50.pth"
+      gradcam_supported: true
+    mobilenet_v2:
+      display_name: "MobileNetV2"
+      member: "Layal Mazi"
+      input_size: 128
+      dropout: 0.5
+      weight_file: "cls_mobilenet_v2.pth"
+      gradcam_supported: true
+  a1_cnn_models:
+    cnn_with_dropout:
+      display_name: "Scratch CNN (With Dropout)"
+      member: "A1 Group Baseline"
+      input_size: 64
+      weight_file: "a1_cnn_with_dropout.pth"
+    cnn_no_dropout:
+      display_name: "Scratch CNN (No Dropout)"
+      member: "A1 Group Baseline"
+      input_size: 64
+      weight_file: "a1_cnn_no_dropout.pth"
+  a1_classical_models:
+    hog_ann:
+      display_name: "HOG + ANN"
+      member: "Renad / Jana (A1)"
+      feature: "hog"
+      weight_file: "classical_hog_ann.joblib"
+    hog_svm:
+      display_name: "HOG + SVM"
+      member: "Renad / Jana (A1)"
+      feature: "hog"
+      weight_file: "classical_hog_svm.joblib"
+    lbp_svm:
+      display_name: "LBP + SVM"
+      member: "Layal / Aisha (A1)"
+      feature: "lbp"
+      weight_file: "classical_lbp_svm.joblib"
+    lbp_knn:
+      display_name: "LBP + KNN"
+      member: "Layal / Aisha (A1)"
+      feature: "lbp"
+      weight_file: "classical_lbp_knn.joblib"
+    gabor_svm:
+      display_name: "Gabor + SVM"
+      member: "Layal Mazi (A1)"
+      feature: "gabor"
+      weight_file: "classical_gabor_svm.joblib"
+
+detection:
+  default_conf_threshold: 0.25
+  models:
+    faster_rcnn:
+      display_name: "Faster R-CNN (ResNet50-FPN)"
+      member: "Renad Almadani"
+      input_size: 640
+      weight_file: "det_faster_rcnn.pth"
+    yolov8n:
+      display_name: "YOLOv8n"
+      member: "Layal Mazi"
+      input_size: 640
+      weight_file: "det_yolov8n.pt"
+    retinanet:
+      display_name: "RetinaNet (ResNet50-FPN v2)"
+      member: "Jana Alsaaq"
+      input_size: 640
+      weight_file: "det_retinanet.pth"
+    ssd300:
+      display_name: "SSD300 (VGG16)"
+      member: "Aisha Mughrbil"
+      input_size: 300
+      weight_file: "det_ssd300.pth"
+
+segmentation:
+  default_mask_threshold: 0.50
+  models:
+    unet_resnet34:
+      display_name: "U-Net (ResNet34)"
+      member: "Layal Mazi"
+      input_size: 512
+      weight_file: "seg_unet_resnet34.pth"
+    deeplabv3plus_resnet50:
+      display_name: "DeepLabV3+ (ResNet50)"
+      member: "Renad Almadani"
+      input_size: 512
+      weight_file: "seg_deeplabv3plus_resnet50.pth"
+    fcn_resnet50:
+      display_name: "FCN (ResNet50)"
+      member: "Jana Alsaaq"
+      input_size: 256
+      weight_file: "seg_fcn_resnet50.pth"
+    fpn_resnet34:
+      display_name: "FPN (ResNet34)"
+      member: "Aisha Mughrbil"
+      input_size: 256
+      weight_file: "seg_fpn_resnet34.pth"
+
+option2:
+  ensemble_config_file: "option2_ensemble_config.json"
+  feature_fusion_file: "option2_feature_fusion.joblib"

@@ -1,0 +1,306 @@
+{
+  "project": {
+    "name": "PlantCare AI",
+    "subtitle": "Tomato Leaf Disease Classification, Detection, and Segmentation",
+    "course": "CPCS-432 Artificial Intelligence (II)",
+    "institution": "King Abdulaziz University",
+    "instructor": "Dr. Arwa Basbrain",
+    "semester": "1st Semester, 2026"
+  },
+  "datasets": {
+    "classification": {
+      "name": "Tomato Leaf Image Dataset for Disease Analysis in Real-World Environment (Mendeley Data, 2024)",
+      "total_images": 1030,
+      "classes": ["Healthy", "Diseased"],
+      "splits": {
+        "train": {"total": 696, "healthy": 323, "diseased": 373},
+        "val": {"total": 174, "healthy": 81, "diseased": 93},
+        "test": {"total": 160, "healthy": 80, "diseased": 80}
+      },
+      "cv_folds": 5,
+      "cv_images_per_fold": 174,
+      "seed": 42
+    },
+    "detection_segmentation": {
+      "name": "PlantSeg Tomato Subset (Zenodo, CC-BY-NC)",
+      "total_images": 667,
+      "num_classes": 7,
+      "classes": [
+        "bacterial_leaf_spot",
+        "early_blight",
+        "late_blight",
+        "leaf_mold",
+        "mosaic_virus",
+        "septoria_leaf_spot",
+        "yellow_leaf_curl_virus"
+      ],
+      "splits": {
+        "train": {"images": 460, "boxes": 4241},
+        "val": {"images": 74, "boxes": 758},
+        "test": {"images": 133, "boxes": 1349}
+      },
+      "total_boxes": 6348,
+      "avg_lesion_pixel_pct": 17.5,
+      "median_box_px": [44, 43]
+    }
+  },
+  "a1_results": {
+    "layal_tomato": {
+      "member": "Layal Reda Mazi",
+      "id": "2305855",
+      "section": "FAR",
+      "dataset": "Tomato (Mendeley, 160 test)",
+      "models": [
+        {"name": "LBP + KNN", "acc": 0.556, "prec": 0.541, "rec": 0.738, "f1": 0.624},
+        {"name": "LBP + SVM", "acc": 0.619, "prec": 0.617, "rec": 0.625, "f1": 0.621},
+        {"name": "LBP + ANN", "acc": 0.638, "prec": 0.612, "rec": 0.750, "f1": 0.674},
+        {"name": "Gabor + KNN", "acc": 0.681, "prec": 0.628, "rec": 0.888, "f1": 0.736},
+        {"name": "Gabor + SVM", "acc": 0.681, "prec": 0.633, "rec": 0.862, "f1": 0.730},
+        {"name": "Gabor + ANN", "acc": 0.644, "prec": 0.592, "rec": 0.925, "f1": 0.722},
+        {"name": "CNN (No Dropout)", "acc": 0.819, "prec": 0.734, "rec": 1.000, "f1": 0.847},
+        {"name": "CNN (With Dropout)", "acc": 0.862, "prec": 0.796, "rec": 0.975, "f1": 0.876}
+      ]
+    },
+    "renad_tomato": {
+      "member": "Renad Hassan Almadani",
+      "id": "2206593",
+      "section": "EAR",
+      "dataset": "Tomato (Mendeley, 160 test)",
+      "models": [
+        {"name": "HOG + KNN", "acc": 0.5312, "prec": 0.5161, "rec": 1.0000, "f1": 0.6809},
+        {"name": "HOG + SVM", "acc": 0.6250, "prec": 0.5820, "rec": 0.8875, "f1": 0.7030},
+        {"name": "HOG + ANN", "acc": 0.6750, "prec": 0.6373, "rec": 0.8125, "f1": 0.7143},
+        {"name": "ORB + SVM", "acc": 0.6625, "prec": 0.6140, "rec": 0.8750, "f1": 0.7216},
+        {"name": "ORB + KNN", "acc": 0.6750, "prec": 0.6273, "rec": 0.8625, "f1": 0.7263},
+        {"name": "ORB + ANN", "acc": 0.6750, "prec": 0.6186, "rec": 0.9125, "f1": 0.7374},
+        {"name": "CNN (No Dropout)", "acc": 0.7312, "prec": 0.6504, "rec": 1.0000, "f1": 0.7882},
+        {"name": "CNN (With Dropout)", "acc": 0.7625, "prec": 0.6875, "rec": 0.9625, "f1": 0.8021}
+      ]
+    },
+    "jana_potato": {
+      "member": "Jana Faisal Alsaaq",
+      "id": "2307616",
+      "section": "EAR",
+      "dataset": "Potato (300 test)",
+      "models": [
+        {"name": "ORB + ANN", "acc": 0.6900, "f1": 0.6448},
+        {"name": "ORB + KNN", "acc": 0.6933, "f1": 0.6567},
+        {"name": "ORB + SVM", "acc": 0.7367, "f1": 0.6983},
+        {"name": "HOG + KNN", "acc": 0.8933, "f1": 0.8705},
+        {"name": "HOG + SVM", "acc": 0.9667, "f1": 0.9615},
+        {"name": "HOG + ANN", "acc": 0.9767, "f1": 0.9733},
+        {"name": "CNN (No Dropout)", "acc": 0.9633, "f1": 0.9591},
+        {"name": "CNN (With Dropout)", "acc": 0.9733, "f1": 0.9706}
+      ]
+    },
+    "aisha_potato": {
+      "member": "Aisha Abdulrahman Mughrbil",
+      "id": "2307330",
+      "section": "EAR",
+      "dataset": "Potato (300 test)",
+      "models": [
+        {"name": "ANN + SIFT", "acc": 0.8733},
+        {"name": "SVM + SIFT", "acc": 0.8767, "f1": 0.9034},
+        {"name": "KNN + LBP", "acc": 0.9333, "f1": 0.9510},
+        {"name": "SVM + LBP", "acc": 0.9467, "f1": 0.9598},
+        {"name": "ANN + LBP", "acc": 0.9600, "f1": 0.9697},
+        {"name": "CNN (No Dropout)", "acc": 0.9700, "f1": 0.9774},
+        {"name": "CNN (With Dropout)", "acc": 0.9733, "f1": 0.9799}
+      ]
+    }
+  },
+  "a2_classification": [
+    {
+      "member": "Layal Reda Mazi",
+      "id": "2305855",
+      "section": "FAR",
+      "model": "MobileNetV2",
+      "input_size": 128,
+      "t21_val_acc": 0.925,
+      "t21_val_f1": 0.932,
+      "t22_val_acc": 0.925,
+      "t22_val_f1": 0.928,
+      "cv_acc_mean": 0.917,
+      "cv_acc_std": 0.008,
+      "cv_f1_mean": 0.921,
+      "cv_f1_std": 0.008,
+      "test_acc": 0.831,
+      "test_prec": 0.752,
+      "test_rec": 0.988,
+      "test_f1": 0.854,
+      "confusion_matrix": [[54, 26], [1, 79]],
+      "trainable_params": 1527681,
+      "total_params": 2259265,
+      "train_time": "~2-3 min/run (P2)"
+    },
+    {
+      "member": "Renad Hassan Almadani",
+      "id": "2206593",
+      "section": "EAR",
+      "model": "EfficientNetB0",
+      "input_size": 224,
+      "t21_val_acc": 0.9770,
+      "t21_val_f1": 0.9769,
+      "t22_val_acc": 0.9713,
+      "t22_val_f1": 0.9710,
+      "cv_acc_mean": 0.9678,
+      "cv_acc_std": 0.0066,
+      "cv_f1_mean": 0.9677,
+      "cv_f1_std": 0.0066,
+      "test_acc": 0.9563,
+      "test_prec": 0.9563,
+      "test_rec": 0.9563,
+      "test_f1": 0.9562,
+      "test_f1_diseased": 0.9565,
+      "confusion_matrix": [[76, 4], [3, 77]],
+      "trainable_params": 1131954,
+      "train_time": "41 s (P2), 353 s (CV), 87 s (final)"
+    },
+    {
+      "member": "Jana Faisal Alsaaq",
+      "id": "2307616",
+      "section": "EAR",
+      "model": "ResNet50",
+      "input_size": 224,
+      "t21_val_acc": 0.9425,
+      "t21_val_f1": 0.9479,
+      "t22_val_acc": 0.9483,
+      "t22_val_f1": 0.9524,
+      "cv_acc_mean": 0.9667,
+      "cv_acc_std": 0.0094,
+      "cv_f1_mean": 0.9680,
+      "cv_f1_std": 0.0092,
+      "test_acc": 0.8750,
+      "test_prec": 0.8333,
+      "test_rec": 0.9375,
+      "test_f1": 0.8824,
+      "confusion_matrix": [[65, 15], [5, 75]],
+      "trainable_params": 14968834,
+      "total_params": 23512130,
+      "train_time": "652 s (T2.2), 2011 s (CV), 543 s (final)"
+    },
+    {
+      "member": "Aisha Abdulrahman Mughrbil",
+      "id": "2307330",
+      "section": "EAR",
+      "model": "DenseNet121",
+      "input_size": 224,
+      "t21_val_acc": 0.9310,
+      "t21_val_f1": 0.9348,
+      "t22_val_acc": 0.9483,
+      "t22_val_f1": 0.9519,
+      "cv_acc_mean": 0.9609,
+      "cv_acc_std": 0.0188,
+      "cv_f1_mean": 0.9626,
+      "cv_f1_std": 0.0184,
+      "test_acc": 0.9187,
+      "test_prec": 0.8764,
+      "test_rec": 0.9750,
+      "test_f1": 0.9231,
+      "confusion_matrix": [[69, 11], [2, 78]],
+      "trainable_params": 2162178,
+      "total_params": 6955906,
+      "train_time": "612 s (T2.2), 2511 s (CV), 699 s (final)"
+    }
+  ],
+  "a2_detection": [
+    {
+      "member": "Layal Reda Mazi",
+      "model": "YOLOv8n",
+      "input_size": "640",
+      "map_50": 0.228,
+      "map_50_95": 0.124,
+      "precision": 0.321,
+      "recall": 0.294,
+      "threshold_note": "Ultralytics best-F1 confidence",
+      "trainable_params": 3012197,
+      "train_time": "6.7 min"
+    },
+    {
+      "member": "Renad Hassan Almadani",
+      "model": "Faster R-CNN ResNet50-FPN",
+      "input_size": "640",
+      "map_50": 0.2443,
+      "map_50_95": 0.1135,
+      "precision": 0.2983,
+      "recall": 0.2684,
+      "threshold_note": "Fixed conf >= 0.50, IoU >= 0.50",
+      "trainable_params": 41107511,
+      "train_time": "19.2 min"
+    },
+    {
+      "member": "Jana Faisal Alsaaq",
+      "model": "RetinaNet ResNet50-FPN v2",
+      "input_size": "512-640",
+      "map_50": 0.1699,
+      "map_50_95": 0.0898,
+      "precision": 0.1743,
+      "recall": 0.2931,
+      "threshold_note": "Fixed conf >= 0.25, IoU >= 0.50",
+      "trainable_params": 36251756,
+      "train_time": "5.4 min (324 s)"
+    },
+    {
+      "member": "Aisha Abdulrahman Mughrbil",
+      "model": "SSD300 VGG16",
+      "input_size": "300",
+      "map_50": 0.1015,
+      "map_50_95": 0.0500,
+      "precision": 0.2742,
+      "recall": 0.0870,
+      "threshold_note": "Fixed conf >= 0.25, IoU >= 0.50",
+      "trainable_params": 24509160,
+      "train_time": "2.0 min (121 s)"
+    }
+  ],
+  "a2_segmentation": [
+    {
+      "member": "Layal Reda Mazi",
+      "model": "U-Net (ResNet34)",
+      "input_size": "512 x 512",
+      "iou_agg": 0.542,
+      "dice_agg": 0.703,
+      "iou_per_image": 0.506,
+      "dice_per_image": 0.636,
+      "pixel_acc": 0.889,
+      "trainable_params": 24436369,
+      "train_time": "~15 min"
+    },
+    {
+      "member": "Renad Hassan Almadani",
+      "model": "DeepLabV3+ (ResNet50)",
+      "input_size": "512 x 512",
+      "iou_agg": 0.5401,
+      "dice_agg": 0.7014,
+      "iou_per_image": 0.5191,
+      "dice_per_image": 0.6507,
+      "pixel_acc": 0.8934,
+      "trainable_params": 26677585,
+      "train_time": "13.5 min"
+    },
+    {
+      "member": "Jana Faisal Alsaaq",
+      "model": "FCN (ResNet50)",
+      "input_size": "256 x 256",
+      "iou_agg": null,
+      "dice_agg": null,
+      "iou_per_image": 0.4613,
+      "dice_per_image": 0.5873,
+      "pixel_acc": 0.8854,
+      "trainable_params": 35306818,
+      "train_time": "1.3 min (80 s)"
+    },
+    {
+      "member": "Aisha Abdulrahman Mughrbil",
+      "model": "FPN (ResNet34)",
+      "input_size": "256 x 256",
+      "iou_agg": null,
+      "dice_agg": null,
+      "iou_per_image": 0.4190,
+      "dice_per_image": 0.5515,
+      "pixel_acc": 0.8790,
+      "trainable_params": 23155393,
+      "train_time": "1.0 min (59 s)"
+    }
+  ]
+}

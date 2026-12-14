@@ -1,0 +1,10 @@
+{
+  "method": "SLSQP_OOF_log_loss_with_uniform_L2_shrinkage",
+  "optimized_on": "870_dev_OOF_probabilities_only",
+  "weights": {
+    "efficientnet_b0": 0.8502,
+    "densenet121": 0.0056,
+    "resnet50": 0.1441,
+    "mobilenet_v2": 0.0
+  }
+}

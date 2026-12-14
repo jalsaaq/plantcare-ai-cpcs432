@@ -1,0 +1,32 @@
+[
+  {
+    "sample_file": "sample_healthy_1.jpg",
+    "label": "Healthy",
+    "original_filename": "H (14).jpg",
+    "split": "test"
+  },
+  {
+    "sample_file": "sample_healthy_2.jpg",
+    "label": "Healthy",
+    "original_filename": "H (50).jpg",
+    "split": "test"
+  },
+  {
+    "sample_file": "sample_diseased_1.jpg",
+    "label": "Diseased",
+    "original_filename": "D (14).jpg",
+    "split": "test"
+  },
+  {
+    "sample_file": "sample_diseased_2.jpg",
+    "label": "Diseased",
+    "original_filename": "D (41).jpg",
+    "split": "test"
+  },
+  {
+    "sample_file": "sample_diseased_3.jpg",
+    "label": "Diseased",
+    "original_filename": "D (69).jpg",
+    "split": "test"
+  }
+]
