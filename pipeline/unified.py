@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import time
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ from pipeline.detect import DetectionManager
 from pipeline.fusion import Option2FusionManager
 from pipeline.gradcam import generate_gradcam
 from pipeline.segment import SegmentationManager
-from pipeline.utils import load_config
+from pipeline.utils import limit_image_size, load_config, open_image_bounded
 
 
 class PlantCarePipeline:
@@ -61,11 +62,11 @@ class PlantCarePipeline:
         t_start = time.perf_counter()
 
         if isinstance(image, (str, Path)):
-            pil_img = Image.open(image).convert("RGB")
+            pil_img = open_image_bounded(image, 1024)
         elif isinstance(image, np.ndarray):
-            pil_img = Image.fromarray(image).convert("RGB")
+            pil_img = limit_image_size(Image.fromarray(image).convert("RGB"), 1024)
         elif isinstance(image, Image.Image):
-            pil_img = image.convert("RGB")
+            pil_img = limit_image_size(image.convert("RGB"), 1024)
         else:
             raise TypeError("image must be a PIL.Image, numpy.ndarray, or file path.")
 
@@ -136,6 +137,7 @@ class PlantCarePipeline:
             timing_ms["segmentation_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
 
         timing_ms["total_ms"] = round((time.perf_counter() - t_start) * 1000.0, 2)
+        gc.collect()
         return out
 
 

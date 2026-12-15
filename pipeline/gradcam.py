@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import time
 from typing import Any
 
@@ -33,36 +34,34 @@ def generate_gradcam(
     input_size: int,
     class_names: list[str] = ("Healthy", "Diseased"),
 ) -> dict[str, Any]:
-    """Compute Grad-CAM overlay for the predicted class of an A2 CNN model."""
+    """Compute Grad-CAM overlay for the predicted class without parameter gradient buffers."""
     t0 = time.perf_counter()
     device = get_device()
     target_layer = _get_target_layer(model_key, model)
 
-    activations: list[torch.Tensor] = []
-    gradients: list[torch.Tensor] = []
+    captured: list[torch.Tensor] = []
 
-    def fwd_hook(_module: nn.Module, _inp: Any, out: torch.Tensor) -> None:
-        activations.append(out.detach())
-
-    def bwd_hook(_module: nn.Module, _grad_in: Any, grad_out: tuple[torch.Tensor, ...]) -> None:
-        gradients.append(grad_out[0].detach())
+    def fwd_hook(_module: nn.Module, _inp: Any, out: torch.Tensor) -> torch.Tensor:
+        # Detach from frozen backbone layers and track gradients only from this feature map onward.
+        act_leaf = out.detach().requires_grad_(True)
+        captured.append(act_leaf)
+        return act_leaf
 
     h_fwd = target_layer.register_forward_hook(fwd_hook)
-    h_bwd = target_layer.register_full_backward_hook(bwd_hook)
+    tensor = logits = probs = score = act = grad = weights = cam = None
 
     try:
         tensor = get_cls_transform(input_size)(pil_img).unsqueeze(0).to(device)
-        model.zero_grad(set_to_none=True)
-        logits = model(tensor)
-        probs = torch.softmax(logits, dim=1)[0]
-        target_idx = int(torch.argmax(probs).item())
-        score = logits[0, target_idx]
-        score.backward()
+        with torch.enable_grad():
+            logits = model(tensor)
+            probs = torch.softmax(logits, dim=1)[0].detach()
+            target_idx = int(torch.argmax(probs).item())
+            score = logits[0, target_idx]
+            act = captured[0]
+            grad = torch.autograd.grad(score, act)[0]
 
-        act = activations[0][0]      # [C, H, W]
-        grad = gradients[0][0]       # [C, H, W]
-        weights = grad.mean(dim=(1, 2), keepdim=True)
-        cam = torch.relu((weights * act).sum(dim=0)).cpu().numpy()
+        weights = grad[0].detach().mean(dim=(1, 2), keepdim=True)
+        cam = torch.relu((weights * act[0].detach()).sum(dim=0)).cpu().numpy()
 
         if cam.max() > 0:
             cam = cam / (cam.max() + 1e-8)
@@ -72,18 +71,21 @@ def generate_gradcam(
         cam_uint8 = np.uint8(np.clip(cam_resized * 255.0, 0, 255))
         heatmap_bgr = cv2.applyColorMap(cam_uint8, cv2.COLORMAP_JET)
         heatmap_rgb = cv2.cvtColor(heatmap_bgr, cv2.COLOR_BGR2RGB)
-        blended = np.uint8(np.clip(0.58 * orig_rgb + 0.42 * heatmap_rgb, 0, 255))
+        blended = np.uint8(np.clip(np.float32(0.58) * orig_rgb + np.float32(0.42) * heatmap_rgb, 0, 255))
+        confidence = float(probs[target_idx].item())
         dt_ms = (time.perf_counter() - t0) * 1000.0
 
         return {
             "status": "ok",
             "model_key": model_key,
             "target_class": class_names[target_idx],
-            "confidence": float(probs[target_idx].item()),
+            "confidence": confidence,
             "overlay_image": Image.fromarray(blended),
             "heatmap_array": cam_resized,
             "inference_ms": dt_ms,
         }
     finally:
         h_fwd.remove()
-        h_bwd.remove()
+        captured.clear()
+        del tensor, logits, probs, score, act, grad, weights, cam
+        gc.collect()

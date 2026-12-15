@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gc
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -122,6 +124,88 @@ def extract_pooled_features(model_key: str, model: nn.Module, x: torch.Tensor) -
     raise ValueError(f"Unknown model key: {model_key}")
 
 
+def _normalize_densenet_keys(state_dict: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """Apply torchvision's legacy DenseNet checkpoint key renaming without copying tensor data."""
+    pattern = re.compile(
+        r"^(.*denselayer\d+\.(?:norm|relu|conv))\.((?:[12])\.(?:weight|bias|running_mean|running_var))$"
+    )
+    out: dict[str, torch.Tensor] = {}
+    for k, v in state_dict.items():
+        res = pattern.match(k)
+        new_k = res.group(1) + res.group(2) if res else k
+        out[new_k] = v
+    return out
+
+
+def _attach_cpu_head_and_buffers(model_key: str, model: nn.Module, dropout: float, head_state: dict[str, Any]) -> None:
+    """Replace meta head with CPU head weights and initialize any missing BatchNorm buffers."""
+    if model_key == "resnet50":
+        in_f = model.fc[-1].in_features
+        head = nn.Sequential(nn.Dropout(dropout), nn.Linear(in_f, 2))
+        head.load_state_dict(head_state)
+        model.fc = head
+    else:
+        in_f = model.classifier[-1].in_features
+        head = nn.Sequential(nn.Dropout(dropout), nn.Linear(in_f, 2))
+        head.load_state_dict(head_state)
+        model.classifier = head
+
+    for mod in model.modules():
+        for bname, buf in list(mod._buffers.items()):
+            if buf is not None and buf.device.type == "meta":
+                mod._buffers[bname] = torch.zeros(buf.shape, dtype=buf.dtype, device="cpu")
+
+
+def load_a2_classifier_low_mem(
+    model_key: str,
+    ckpt: dict[str, Any],
+    dropout: float,
+    device: torch.device,
+) -> tuple[nn.Module, str]:
+    """Load an A2 classifier with minimal duplicate tensor allocation using meta+mmap."""
+    weight_enums = {
+        "efficientnet_b0": models.EfficientNet_B0_Weights.IMAGENET1K_V1,
+        "densenet121": models.DenseNet121_Weights.DEFAULT,
+        "resnet50": models.ResNet50_Weights.DEFAULT,
+        "mobilenet_v2": models.MobileNet_V2_Weights.IMAGENET1K_V1,
+    }
+    if isinstance(ckpt, dict) and ckpt.get("mode") == "head_only":
+        w_enum = weight_enums[model_key]
+        hub_dir = Path(torch.hub.get_dir()) / "checkpoints"
+        hub_dir.mkdir(parents=True, exist_ok=True)
+        cached = hub_dir / w_enum.url.split("/")[-1]
+        if not cached.exists():
+            torch.hub.download_url_to_file(w_enum.url, str(cached), progress=False)
+
+        with torch.device("meta"):
+            model = build_a2_classifier(model_key, dropout=dropout, pretrained_backbone=False)
+        try:
+            sd = torch.load(cached, map_location="cpu", weights_only=True, mmap=True)
+        except RuntimeError:
+            sd = torch.load(cached, map_location="cpu", weights_only=True, mmap=False)
+        if model_key == "densenet121":
+            sd = _normalize_densenet_keys(sd)
+        head_prefix = "fc." if model_key == "resnet50" else "classifier."
+        backbone_sd = {k: v for k, v in sd.items() if not k.startswith(head_prefix)}
+        model.load_state_dict(backbone_sd, strict=False, assign=True)
+        _attach_cpu_head_and_buffers(model_key, model, dropout, ckpt["head_state_dict"])
+        del sd, backbone_sd
+        status = "loaded_frozen_head_local"
+    else:
+        with torch.device("meta"):
+            model = build_a2_classifier(model_key, dropout=dropout, pretrained_backbone=False)
+        state = ckpt["state_dict"] if isinstance(ckpt, dict) and "state_dict" in ckpt else ckpt
+        model.load_state_dict(state, assign=True)
+        del state
+        status = "loaded_finetuned"
+
+    model.to(device).eval()
+    for p in model.parameters():
+        p.requires_grad_(False)
+    gc.collect()
+    return model, status
+
+
 class ClassificationManager:
     """Loads and runs all A1 classical, A1 CNN, and A2 pretrained classifiers."""
 
@@ -159,18 +243,11 @@ class ClassificationManager:
                 self.a2_status[key] = "missing_weights"
                 continue
             ckpt = torch.load(wpath, map_location="cpu", weights_only=False)
-            if isinstance(ckpt, dict) and ckpt.get("mode") == "head_only":
-                model = build_a2_classifier(key, dropout=spec["dropout"], pretrained_backbone=True)
-                head = get_head_module(key, model)
-                head.load_state_dict(ckpt["head_state_dict"])
-                self.a2_status[key] = "loaded_frozen_head_local"
-            else:
-                model = build_a2_classifier(key, dropout=spec["dropout"], pretrained_backbone=False)
-                state = ckpt["state_dict"] if isinstance(ckpt, dict) and "state_dict" in ckpt else ckpt
-                model.load_state_dict(state)
-                self.a2_status[key] = "loaded_finetuned"
-            model.to(self.device).eval()
+            model, status = load_a2_classifier_low_mem(key, ckpt, dropout=spec["dropout"], device=self.device)
             self.a2_models[key] = model
+            self.a2_status[key] = status
+            del ckpt
+            gc.collect()
 
         # Load A1 scratch CNNs
         for key, spec in cls_cfg["a1_cnn_models"].items():
@@ -214,16 +291,18 @@ class ClassificationManager:
             t0 = time.perf_counter()
             tensor = self.a2_transforms[key](pil_img).unsqueeze(0).to(self.device)
             model = self.a2_models[key]
-            with torch.no_grad():
+            with torch.inference_mode():
                 emb = extract_pooled_features(key, model, tensor)
                 logits = get_head_module(key, model)(emb)
                 probs = torch.softmax(logits, dim=1)[0].cpu().numpy()
+                emb_np = emb.squeeze(0).cpu().numpy().astype(np.float32)
+            del tensor, emb, logits
             dt_ms = (time.perf_counter() - t0) * 1000.0
             prob_diseased = float(probs[1])
             pred_idx = int(prob_diseased >= 0.5)
             conf = float(probs[pred_idx])
             a2_probs[key] = prob_diseased
-            deep_embeddings[key] = emb.squeeze(0).cpu().numpy().astype(np.float32)
+            deep_embeddings[key] = emb_np
 
             if selected_models is None or key in selected_models:
                 results.append({
@@ -246,7 +325,7 @@ class ClassificationManager:
                 continue
             t0 = time.perf_counter()
             tensor = self.a1_cnn_transform(pil_img).unsqueeze(0).to(self.device)
-            with torch.no_grad():
+            with torch.inference_mode():
                 probs = torch.softmax(self.a1_cnns[key](tensor), dim=1)[0].cpu().numpy()
             dt_ms = (time.perf_counter() - t0) * 1000.0
             prob_diseased = float(probs[1])

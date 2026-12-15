@@ -16,6 +16,13 @@ from skimage.feature import hog, local_binary_pattern
 import torch
 from torchvision import transforms
 
+# Keep PyTorch's CPU memory arenas small (important on 1 GB hosts such as Streamlit Cloud).
+torch.set_num_threads(1)
+try:
+    torch.set_num_interop_threads(1)
+except RuntimeError:
+    pass  # already initialised in this process
+
 IMAGENET_MEAN = [0.485, 0.456, 0.406]
 IMAGENET_STD = [0.229, 0.224, 0.225]
 
@@ -67,14 +74,36 @@ def validate_uploaded_image(
         return None, f"File size ({size_mb:.2f} MB) exceeds the {max_mb:.0f} MB limit."
 
     try:
-        img = Image.open(io.BytesIO(raw))
-        img.verify()
-        img = Image.open(io.BytesIO(raw)).convert("RGB")
-        if img.width < 16 or img.height < 16:
-            return None, f"Image resolution ({img.width}x{img.height}) is too small."
-        return img, None
+        with Image.open(io.BytesIO(raw)) as probe:
+            probe.verify()
+        return open_image_bounded(io.BytesIO(raw), max_side=1024), None
     except (UnidentifiedImageError, OSError, ValueError):
         return None, "Could not decode image file. Please upload a valid JPG, PNG, or WEBP leaf photo."
+
+
+def open_image_bounded(source: str | Path | io.BytesIO, max_side: int = 1024) -> Image.Image:
+    """Open an image file or buffer without decoding huge multi-megapixel bitmaps into RAM."""
+    with Image.open(source) as img:
+        if img.width < 16 or img.height < 16:
+            raise ValueError(f"Image resolution ({img.width}x{img.height}) is too small.")
+        if max(img.size) > max_side and getattr(img, "format", None) == "JPEG":
+            img.draft("RGB", (max_side, max_side))
+        rgb = img.convert("RGB")
+    return limit_image_size(rgb, max_side=max_side)
+
+
+def limit_image_size(img: Image.Image, max_side: int = 1024) -> Image.Image:
+    """Downscale very large photos (e.g. 12 MP phone shots) before analysis.
+
+    Every model resizes to 64-640 px anyway, so this keeps results the same while
+    avoiding several 30+ MB full-resolution copies in memory.
+    """
+    longest = max(img.size)
+    if longest <= max_side:
+        return img
+    scale = max_side / float(longest)
+    new_size = (max(1, round(img.width * scale)), max(1, round(img.height * scale)))
+    return img.resize(new_size, Image.Resampling.LANCZOS)
 
 
 def get_cls_transform(input_size: int) -> transforms.Compose:

@@ -9,7 +9,6 @@ from typing import Any
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-import segmentation_models_pytorch as smp
 import torch
 from torchvision.models.segmentation import fcn_resnet50
 
@@ -18,6 +17,9 @@ from pipeline.utils import get_device, get_seg_transform
 
 def build_segmenter(model_key: str) -> torch.nn.Module:
     """Instantiate one of the 4 binary lesion segmentation architectures."""
+    if model_key != "fcn_resnet50":
+        # Imported only when a trained segmentation weight file exists, since it is a heavy import.
+        import segmentation_models_pytorch as smp
     if model_key == "unet_resnet34":
         return smp.Unet(encoder_name="resnet34", encoder_weights=None, in_channels=3, classes=1)
     if model_key == "deeplabv3plus_resnet50":

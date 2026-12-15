@@ -10,7 +10,7 @@ from PIL import Image
 import streamlit as st
 
 from pipeline.unified import PlantCarePipeline
-from pipeline.utils import load_json, validate_uploaded_image
+from pipeline.utils import load_json, open_image_bounded, validate_uploaded_image
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -193,7 +193,7 @@ def main() -> None:
                     chosen = sample_manifest[chosen_idx]
                     spath = BASE_DIR / "sample_images" / chosen["sample_file"]
                     if spath.exists():
-                        input_img = Image.open(spath).convert("RGB")
+                        input_img = open_image_bounded(spath, 1024)
                         input_caption = f"Test Sample: {chosen['original_filename']} (True Label: {chosen['label']})"
             else:
                 st.info("No pre-loaded sample images found in sample_images/. Upload an image on the left.")
