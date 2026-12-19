@@ -8,7 +8,7 @@ data_cache/
 .DS_Store
 *.tmp
 
-# Local slides, paper scripts, and internal notes
+# Local presentation, paper generation scripts, and notes
 Speaking_Script_and_QA.md
 Demo_Video_Guide.md
 PlantCare_AI_Final_Presentation.pptx
@@ -18,10 +18,9 @@ generate_paper_figures.py
 generate_pptx.py
 generate_charts.py
 create_colab_notebook.py
-create_bonus_colab_notebook.py
 verify_app.py
 
-# Heavy >50 MB PlantSeg .pth checkpoints stay archived in Google Drive (auto-detected if dropped into weights/)
+# Heavy >50 MB PlantSeg checkpoints archived in Google Drive (auto-detected on local drop-in)
 weights/det_faster_rcnn.pth
 weights/det_retinanet.pth
 weights/det_ssd300.pth
@@ -37,10 +36,11 @@ weights/*_A2_ResNet50.pth
 weights/*_A2_DenseNet121.pth
 weights/*_A2_EfficientNetB0.pth
 
-# Keep assets ignored except lightweight architecture/ablation figures shown in Tab 2
+# Keep assets ignored except compact architecture and ablation figures rendered in Tab 2
 assets/*
 !assets/paper_figs/
 assets/paper_figs/*
 !assets/paper_figs/fig_leafgate_architecture.png
 !assets/paper_figs/fig_bonus_gradcam_comparison.png
 !assets/paper_figs/fig_bonus_training_curves.png
+!assets/paper_figs/fig_bonus_confusion_matrices.png

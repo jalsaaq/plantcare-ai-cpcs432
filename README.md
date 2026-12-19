@@ -1,75 +1,65 @@
 # PlantCare AI — Tomato Leaf Disease Classification, Detection, and Segmentation
 
-**CPCS-432 Artificial Intelligence (II) · Group 10 (Section EAR) · FCIT, King Abdulaziz University**  
+**CPCS-432 Artificial Intelligence (II) · Group 10 · FCIT, King Abdulaziz University**  
 **Instructor:** Dr. Arwa Basbrain
 
-- **Live Web App:** https://jalsaaq-plantcare-ai-cpcs432-app-4vrbhb.streamlit.app
+- **Live Web Application:** https://jalsaaq-plantcare-ai-cpcs432-app-4vrbhb.streamlit.app
 - **GitHub Repository:** https://github.com/jalsaaq/plantcare-ai-cpcs432
 
 ## Group 10 Members
 
-1. **Jana Faisal Alsaaq** (2307616, EAR — Team Leader)  
-   - A1: HOG & ORB (Potato) | A2: ResNet50, RetinaNet (ResNet50-FPN v2), FCN (ResNet50)
-2. **Aisha Abdulrahman Mughrbil** (2307330, EAR)  
-   - A1: LBP & SIFT (Potato) | A2: DenseNet121, SSD300 (VGG16), FPN (ResNet34)
-3. **Renad Hassan Almadani** (2206593, EAR)  
-   - A1: HOG & ORB (Tomato) | A2: EfficientNetB0, Faster R-CNN (ResNet50-FPN), DeepLabV3+ (ResNet50)
-4. **Layal Reda Mazi** (2305855, FAR)  
-   - A1: LBP & Gabor (Tomato) | A2: MobileNetV2, YOLOv8n, U-Net (ResNet34)
+| Member | Student ID | Section | Assignment 1 Models | Assignment 2 Models |
+|---|---|---|---|---|
+| **Jana Faisal Alsaaq** *(Team Leader)* | 2307616 | EAR | HOG & ORB + Scratch CNN (Potato) | ResNet50, RetinaNet (ResNet50-FPN v2), FCN (ResNet50) |
+| **Aisha Abdulrahman Mughrbil** | 2307330 | EAR | LBP & SIFT + Scratch CNN (Potato) | DenseNet121, SSD300 (VGG16), FPN (ResNet34) |
+| **Renad Hassan Almadani** | 2206593 | EAR | HOG & ORB + Scratch CNN (Tomato) | EfficientNetB0, Faster R-CNN (ResNet50-FPN), DeepLabV3+ (ResNet50) |
+| **Layal Reda Mazi** | 2305855 | FAR | LBP & Gabor + Scratch CNN (Tomato) | MobileNetV2, YOLOv8n, U-Net (ResNet34) |
 
-## Project Overview & Dual Main Contributions
+## Research Contributions
 
-PlantCare AI unifies all four members' Assignment 1 and Assignment 2 models behind a single `analyze(image)` Python package (`pipeline/`) and a publicly hosted Streamlit web app (`app.py`), featuring **both** a genuine internal architectural modification (**Bonus Option 1**) and a multi-model fusion framework (**Option 2**):
+PlantCare AI consolidates all four members' Assignment 1 and Assignment 2 pipelines behind a single `analyze(image)` Python package (`pipeline/`) and a Streamlit web app (`app.py`), with two fully evaluated Part A contributions on identical shared splits (870 development images across 5 stratified folds, seed=42; 160 untouched held-out test images):
 
-- **Bonus Research Contribution (Option 1) — `LeafGate-EfficientNet` (`pipeline/proposed_model.py`):**
-  Direct internal modification of `EfficientNetB0` adding only +352K parameters (+8.8%, 4.36M total):
-  1. **Module A — Differentiable Color-Prior Spatial Lesion Gate (`ColorPriorLesionGate`):** Extracts 4 agronomic indices (`ExG`, `RGNI`, `CYI`, `SAT`) directly from RGB pixels, passes them through a lightweight 3×3 conv + sigmoid gate, and injects them multiplicatively via learnable residual scaling (`1 + alpha * G`) into intermediate stages `blocks[3]` (28×28) and `blocks[5]` (14×14).
-  2. **Module B — Dual Attention (`CBAMBlock`):** Channel + Spatial Attention after gated stages 3 and 5 to highlight fine necrotic/chlorotic textures and suppress soil/glare/hand clutter.
-  3. **Module C — Multi-Scale Lesion Fusion Head (`MultiScaleLesionHead`):** Joins mid-level `Avg+Max` descriptors (`28×28` + `14×14`) with final `7×7` semantics (`448`-dim projected vector + Dropout), trained with **Label-Smoothed Focal Loss** (`gamma=1.5`, `label_smoothing=0.05`) and Cosine Annealing.
-- **Option 2 — Multi-Model Framework (`pipeline/fusion.py`):**
-  Out-of-fold validation-weighted score ensemble (Option 2a: `97.13% ± 0.57%` 5-fold CV, `90.00%` test on frozen CPU backbones) + fold-safe HOG/LBP + deep embedding feature fusion (Option 2b).
-- **Real PlantSeg Localization & Explainability:**
-  Bundles Layal's real trained PlantSeg **YOLOv8n** (`weights/det_yolov8n.pt`, 6.5 MB) live on Streamlit Cloud, plus automatic lazy drop-in detection for heavy `.pth` PlantSeg checkpoints (`Faster R-CNN`, `RetinaNet`, `SSD300`, `U-Net`, `DeepLabV3+`, `FCN`, `FPN`) archived in Google Drive to keep every GitHub file strictly under 100 MB and Cloud peak RAM safely under 1 GB.
+1. **Option 1 — Internal Architectural Modification (`LeafGate-EfficientNet`, `pipeline/proposed_model.py`, `train_leafgate_bonus.py`):**  
+   Directly modifies `EfficientNetB0`'s internal stages (`blocks[3]` at 28×28 and `blocks[5]` at 14×14) with three lightweight modules trained under Label-Smoothed Focal Loss ($\gamma = 1.5, \varepsilon = 0.05$) and Cosine Annealing:
+   - **Module A (`ColorPriorLesionGate`):** Differentiable RGB agronomic indices (`ExG`, `RGNI`, `CYI`, `SAT`) through a 3×3 convolutional gate injected via `F * (1 + alpha * G)`.
+   - **Module B (`CBAMBlock`):** Channel + Spatial Attention after gated intermediate stages.
+   - **Module C (`MultiScaleLesionHead`):** Adaptive `Avg+Max` pooling joining 28×28, 14×14, and 7×7 descriptors (448-dim fused vector).
 
-## Repository Structure
+   **Controlled 4-Variant Ablation Results (Mendeley Tomato, Zero Test Leakage):**
 
-```text
-PlantCare_Final_Project/
-├── .streamlit/config.toml              # Theme & upload limits
-├── app.py                              # Streamlit web app (3 tabs, side-by-side Grad-CAM, Ablation)
-├── config.yaml                         # Paths, validation limits, and model registry
-├── Colab_Bonus_And_Missing_Weights.ipynb  # 1-click Colab L4 GPU bonus ablation & missing weights notebook
-├── bonus_ablation_results.json         # Exported 4-variant ablation + McNemar results (after Colab run)
-├── option2_results.json                # Verified Option 2 5-fold CV and held-out test results
-├── verified_metrics.json               # Verified Assignment 1 and Assignment 2 metrics
-├── requirements.txt / packages.txt     # CPU PyTorch, Ultralytics, Streamlit Cloud dependencies
-├── data_splits/                        # Shared CSV split and PlantSeg metadata tables
-├── sample_images/                      # Held-out test leaf samples for quick testing
-├── weights/                            # Lightweight real checkpoints (<100 MB, <1 GB RAM)
-└── pipeline/
-    ├── proposed_model.py               # Bonus Option 1: LeafGate-EfficientNet + ablation variants
-    ├── classify.py                     # LeafGate-EfficientNet, A1 classical/CNNs, 4 A2 CNNs
-    ├── fusion.py                       # Option 2a score ensemble & Option 2b feature fusion
-    ├── gradcam.py                      # Side-by-side Vanilla vs. LeafGate Grad-CAM
-    ├── detect.py                       # Live YOLOv8n + lazy drop-in Faster R-CNN, RetinaNet, SSD300
-    ├── segment.py                      # Lazy drop-in U-Net, DeepLabV3+, FCN, FPN
-    ├── utils.py                        # Image validation, transforms, HOG/LBP/Gabor
-    └── unified.py                      # Single analyze(image) entry point
+   | Variant | Params | MFLOPs | CPU ms/img | 5-Fold CV Acc | Held-Out Test Acc | Test Macro F1 | Recall (D) | FN / FP |
+   |---|---:|---:|---:|---:|---:|---:|---:|---:|
+   | 1. Vanilla `EfficientNetB0` | 4,010,110 | 769.1 | 23.72 | 99.31% ± 0.48% | 94.37% | 0.9436 | 100.0% | 0 / 9 |
+   | 2. **`EfficientNetB0 + CBAM`** | **4,014,420** | **769.3** | **23.05** | **99.20% ± 0.51%** | **96.25%** | **0.9624** | **100.0%** | **0 / 6** |
+   | 3. `EfficientNetB0 + Color-Prior Gate` | 4,013,346 | 798.3 | 27.45 | 99.20% ± 0.87% | 90.62% | 0.9054 | 100.0% | 0 / 15 |
+   | 4. `LeafGate-EfficientNet` (Full) | 4,361,912 | 799.2 | 27.56 | 99.31% ± 0.48% | 90.00% | 0.8990 | 100.0% | 0 / 16 |
+
+   **Key Takeaway:** Inserting **CBAM** inside `EfficientNetB0` yields our highest held-out test generalization (**96.25%** accuracy, **0.9624** Macro F1, cutting false positives by **33.3%** from 9 to 6 with **0 false negatives** and **23.05 ms** CPU latency). Full `LeafGate-EfficientNet` preserves top 5-fold CV (**99.31%**) and **100% disease recall (0 FN)**, while revealing an honest domain-shift trade-off: the fixed chromatic prior triggers conservative false positives (16 FP) on sun-glared or naturally yellowing healthy test leaves.
+
+2. **Option 2 — Multi-Model Framework (`pipeline/fusion.py`, `train_option2_local.py`):**  
+   Out-of-fold validation-weighted score ensemble (**97.13% ± 0.57%** 5-fold CV, **90.00%** test accuracy on frozen CPU backbones) and fold-safe `HOG + LBP + Deep` feature fusion.
+
+## Script, Module, and Weight File Mapping
+
+| Script / Pipeline Module | Role | Exact Weight File(s) Saved or Loaded |
+|---|---|---|
+| `train_leafgate_bonus.py` → `pipeline/proposed_model.py`, `pipeline/classify.py` | Bonus Option 1 ablation training & live inference | `weights/leafgate_efficientnet_best.pth`, `weights/vanilla_efficientnet_b0_ablation.pth`, `bonus_ablation_results.json` |
+| `train_option2_local.py` → `pipeline/classify.py`, `pipeline/fusion.py` | A1 Tomato baselines, A2 classification heads & Option 2 fusion | `weights/cls_{efficientnet_b0,densenet121,resnet50,mobilenet_v2}.pth`, `weights/a1_cnn_{no,with}_dropout.pth`, `weights/classical_{hog_ann,hog_svm,lbp_svm,lbp_knn,gabor_svm}.joblib`, `weights/option2_ensemble_config.json`, `weights/option2_feature_fusion.joblib` |
+| `colab_train_export_all_weights.ipynb` → `pipeline/detect.py` | PlantSeg object detectors (YOLOv8n live on Cloud; heavy `.pth` auto drop-in) | `weights/det_yolov8n.pt` *(live, 6.5 MB)*; optional drop-in: `det_faster_rcnn.pth`, `det_retinanet.pth`, `det_ssd300.pth` (or `<Member>_A2_<Model>.pth`) |
+| `colab_train_export_all_weights.ipynb` → `pipeline/segment.py` | PlantSeg binary lesion segmenters (lazy auto drop-in) | Optional drop-in: `seg_unet_resnet34.pth` (`unet_best.pt`), `seg_deeplabv3plus_resnet50.pth`, `seg_fcn_resnet50.pth`, `seg_fpn_resnet34.pth` (or `<Member>_A2_<Model>.pth`) |
+| `pipeline/gradcam.py` | Side-by-side Vanilla vs. `LeafGate-EfficientNet` Grad-CAM | Uses loaded `vanilla_efficientnet_b0_ablation.pth` (or `cls_efficientnet_b0.pth`) and `leafgate_efficientnet_best.pth` |
+| `pipeline/unified.py` & `app.py` | Single `analyze(image)` entry point & 3-tab Streamlit UI | Loads configuration from `config.yaml`, metrics from `verified_metrics.json`, `option2_results.json`, and `bonus_ablation_results.json` |
+
+## Local Setup & Running
+
+```bash
+pip install -r requirements.txt
+streamlit run app.py
 ```
 
-## Local Setup & Drop-In Heavy Weights
+- **Cloud Memory Budget:** Lightweight trained checkpoints (`leafgate_efficientnet_best.pth`, `vanilla_efficientnet_b0_ablation.pth`, `det_yolov8n.pt`, A1/A2 classifiers, and Option 2 fusion) are included in GitHub (< 100 MB per file, safely under Streamlit Cloud's 1 GB RAM limit).
+- **Local Heavy Drop-In:** Placing heavy 98–170 MB PlantSeg `.pth` checkpoints from the course Google Drive archive into `weights/` enables lazy on-demand inference automatically (install `segmentation-models-pytorch` for U-Net/DeepLabV3+/FPN).
 
-1. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-   *(Optional for local heavy PlantSeg segmentation drop-in: `pip install segmentation-models-pytorch`)*
-2. Drop any heavy `.pth` PlantSeg checkpoints from Google Drive (`seg_unet_resnet34.pth` / `unet_best.pt`, `JanaAlsaaq_A2_RetinaNet.pth`, `RenadAlmadani_A2_FasterRCNN.pth`, etc.) into `weights/` — the pipeline auto-detects and lazy-loads them on demand.
-3. Launch Streamlit:
-   ```bash
-   streamlit run app.py
-   ```
+## Educational Disclaimer
 
-## Disclaimer
-
-This software was developed strictly for educational coursework in CPCS-432 at King Abdulaziz University and must not be used for agricultural crop diagnosis, pesticide decisions, or medical advice.
+PlantCare AI was created strictly for academic coursework (CPCS-432, King Abdulaziz University). Outputs are for educational demonstration and research only, not commercial agricultural diagnosis or treatment decisions.

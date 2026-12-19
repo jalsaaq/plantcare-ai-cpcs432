@@ -1,4 +1,4 @@
-"""PlantCare AI Streamlit web application with Bonus LeafGate-EfficientNet and live trained PlantSeg detection."""
+"""PlantCare AI Streamlit web application for tomato leaf classification, detection, and segmentation."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def get_reference_data() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]
 
 @st.cache_data
 def get_leafgate_architecture_specs() -> list[dict[str, Any]]:
-    """Compute exact parameter counts and analytical MFLOPs for all 4 LeafGate ablation variants."""
+    """Compute parameter counts and analytical MFLOPs for all 4 ablation variants."""
     rows: list[dict[str, Any]] = []
     for vkey, vcfg in LeafGateEfficientNet.VARIANT_CONFIGS.items():
         m = LeafGateEfficientNet.from_variant(vkey, pretrained=False)
@@ -54,7 +54,6 @@ def get_leafgate_architecture_specs() -> list[dict[str, Any]]:
         pc = count_model_parameters(m)
         mflops = estimate_model_flops(m) / 1e6
         rows.append({
-            "key": vkey,
             "Variant": vcfg["display_name"],
             "Color-Prior Gate": "Yes" if vcfg["use_color_gate"] else "No",
             "CBAM": "Yes" if vcfg["use_cbam"] else "No",
@@ -77,11 +76,11 @@ def _build_checkpoint_inventory(pipeline: PlantCarePipeline) -> pd.DataFrame:
     bonus_cfg = cfg.get("proposed_bonus", {})
     lg_st = pipeline.classifier.leafgate_status
     rows.append({
-        "Scope": "Bonus (Option 1)",
+        "Scope": "Option 1 (Proposed Architecture)",
         "Model": bonus_cfg.get("display_name", "LeafGate-EfficientNet"),
         "Member": bonus_cfg.get("member", "Group 10"),
         "Checkpoint File": pipeline.classifier.leafgate_weight_file or bonus_cfg.get("weight_file", "leafgate_efficientnet_best.pth"),
-        "Status": "Loaded (Trained GPU)" if lg_st == "loaded_bonus_gpu" else "Pending Colab Export (weights/ drop-in)",
+        "Status": "Loaded (Trained GPU Checkpoint)" if lg_st == "loaded_bonus_gpu" else "Not found in weights/",
     })
 
     for k, spec in cfg["classification"]["a2_models"].items():
@@ -103,7 +102,7 @@ def _build_checkpoint_inventory(pipeline: PlantCarePipeline) -> pd.DataFrame:
         st_code = pipeline.detector.status.get(k, "drive_archive_only")
         wpath = pipeline.detector.weight_paths.get(k)
         st_label = {
-            "loaded_trained": "Loaded (Real Trained Weights Live)",
+            "loaded_trained": "Loaded (Trained Weights Live)",
             "ready_drop_in": "Detected On Disk (Lazy-Loaded On Demand)",
             "drive_archive_only": "Heavy .pth In Google Drive (Auto Drop-In Ready)",
             "missing_ultralytics_pkg": "Install ultralytics To Enable",
@@ -120,7 +119,7 @@ def _build_checkpoint_inventory(pipeline: PlantCarePipeline) -> pd.DataFrame:
         st_code = pipeline.segmenter.status.get(k, "drive_archive_only")
         wpath = pipeline.segmenter.weight_paths.get(k)
         st_label = {
-            "loaded_trained": "Loaded (Real Trained Weights Live)",
+            "loaded_trained": "Loaded (Trained Weights Live)",
             "ready_drop_in": "Detected On Disk (Lazy-Loaded On Demand)",
             "drive_archive_only": "Heavy .pth In Google Drive (Auto Drop-In Ready)",
             "missing_smp_pkg": "Install segmentation-models-pytorch To Enable",
@@ -148,7 +147,7 @@ def main() -> None:
     with st.container(border=True):
         st.title("PlantCare AI — Tomato leaf disease analysis")
         st.caption(
-            "Unified classification, Bonus Option 1 (LeafGate-EfficientNet), Option 2 multi-model fusion, "
+            "Unified classification, Option 1 (LeafGate-EfficientNet), Option 2 multi-model fusion, "
             "side-by-side Grad-CAM, and PlantSeg detection & segmentation · CPCS-432 Group 10 · King Abdulaziz University"
         )
 
@@ -158,7 +157,7 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Analysis settings")
-        run_bonus = st.checkbox("Bonus Option 1: LeafGate-EfficientNet", value=True, key="chk_bonus")
+        run_bonus = st.checkbox("Option 1: LeafGate-EfficientNet", value=True, key="chk_bonus")
         run_cls = st.checkbox("Classification (A1 + A2 models)", value=True, key="chk_cls")
         run_opt2 = st.checkbox("Option 2 multi-model fusion", value=True, key="chk_opt2")
         run_gcam = st.checkbox("Side-by-side Grad-CAM explainability", value=True, key="chk_gcam")
@@ -191,7 +190,6 @@ def main() -> None:
         )
 
         det_keys = list(cfg["detection"]["models"].keys())
-        # Default to first trained detector available (YOLOv8n live by default!)
         det_default_idx = next((i for i, k in enumerate(det_keys) if pipeline.detector.is_trained_available(k)), 0)
         det_model = st.selectbox(
             "Object detector",
@@ -212,16 +210,16 @@ def main() -> None:
             format_func=lambda k: _format_loc_label(cfg["segmentation"]["models"][k], pipeline.segmenter.status.get(k, "drive_archive_only")),
         )
         allow_preview = st.checkbox(
-            "Allow HSV preview when heavy Drive .pth weights are absent",
+            "Show HSV preview when heavy Drive .pth weights are absent",
             value=True,
             key="chk_preview",
-            help="Explicitly banners any model whose heavy .pth file is archived in Drive rather than bundled on Cloud.",
+            help="Displays a clearly labeled color-threshold preview for heavy models archived in Google Drive.",
         )
 
     tab_analyze, tab_compare, tab_about = st.tabs(
         [
             ":material/biotech: Analyze image",
-            ":material/analytics: Bonus ablation & model comparison",
+            ":material/analytics: Architectural ablation & model comparison",
             ":material/info: About, checkpoints & disclaimer",
         ],
         on_change="rerun",
@@ -303,7 +301,6 @@ def main() -> None:
                             allow_preview_fallback=allow_preview,
                         )
 
-                    # Top Verdict Cards (Bonus Option 1 + Option 2 + Latency)
                     lg_res = res.get("leafgate") or {}
                     score_ens = res.get("option2", {}).get("score_ensemble", {})
                     feat_fus = res.get("option2", {}).get("feature_fusion", {})
@@ -313,16 +310,16 @@ def main() -> None:
                         v1, v2, v3, v4 = st.columns(4)
                         if run_bonus and lg_res.get("status") == "ok":
                             v1.metric(
-                                "Bonus Option 1: LeafGate-EfficientNet",
+                                "Option 1: LeafGate-EfficientNet",
                                 lg_res["label"],
                                 f"{lg_res['confidence']:.1%} conf · {lg_res['inference_ms']:.0f} ms",
                                 height="stretch",
                             )
                         else:
                             v1.metric(
-                                "Bonus Option 1: LeafGate-EfficientNet",
-                                "Pending Colab .pth",
-                                "Drop leafgate_efficientnet_best.pth into weights/",
+                                "Option 1: LeafGate-EfficientNet",
+                                "Checkpoint unavailable",
+                                "Place leafgate_efficientnet_best.pth in weights/",
                                 delta_color="off",
                                 height="stretch",
                             )
@@ -345,7 +342,6 @@ def main() -> None:
                             height="stretch",
                         )
 
-                    # Visual Row 1: Side-by-Side Vanilla vs. LeafGate-EfficientNet Explainability
                     st.subheader("Visual explainability: Vanilla EfficientNetB0 vs. LeafGate-EfficientNet")
                     gcam_cmp = res.get("gradcam_comparison")
                     exp_cols = st.columns(4)
@@ -353,7 +349,7 @@ def main() -> None:
                         st.image(
                             input_img,
                             caption=input_caption,
-                            alt=f"Input tomato leaf photo ({input_caption})",
+                            alt=f"Input tomato leaf photograph ({input_caption})",
                             width="stretch",
                         )
                     with exp_cols[1]:
@@ -362,7 +358,7 @@ def main() -> None:
                             st.image(
                                 vg["overlay_image"],
                                 caption=f"Vanilla EfficientNetB0 Grad-CAM: {vg['target_class']} ({vg['confidence']:.1%}) · border energy {vg['border_attention_pct']:.1f}%",
-                                alt=f"Vanilla EfficientNetB0 Grad-CAM heatmap highlighting {vg['target_class']} regions",
+                                alt=f"Vanilla EfficientNetB0 Grad-CAM overlay highlighting {vg['target_class']} areas",
                                 width="stretch",
                             )
                         else:
@@ -373,11 +369,11 @@ def main() -> None:
                             st.image(
                                 lg_res["gate_overlay_image"],
                                 caption=f"LeafGate Color-Prior Spatial Gate (Stage 3, alpha={a3:.3f})",
-                                alt="Differentiable color-prior spatial lesion gate highlighting necrotic and chlorotic leaf pixels",
+                                alt="Learned color-prior spatial lesion gate highlighting brown necrotic and yellow chlorotic pixels",
                                 width="stretch",
                             )
                         else:
-                            st.info("Color-Prior Gate map activates automatically once `leafgate_efficientnet_best.pth` is placed in `weights/`.")
+                            st.info("Color-Prior Spatial Gate map displays when `leafgate_efficientnet_best.pth` is loaded.")
                     with exp_cols[3]:
                         if gcam_cmp and gcam_cmp.get("leafgate"):
                             lg_cam = gcam_cmp["leafgate"]
@@ -385,7 +381,7 @@ def main() -> None:
                             st.image(
                                 lg_cam["overlay_image"],
                                 caption=f"LeafGate-EfficientNet Grad-CAM: {lg_cam['target_class']} ({lg_cam['confidence']:.1%}) · border {lg_cam['border_attention_pct']:.1f}% ({delta_b:+.1f}%)",
-                                alt=f"LeafGate-EfficientNet Grad-CAM heatmap focusing on {lg_cam['target_class']} lesions",
+                                alt=f"LeafGate-EfficientNet Grad-CAM overlay focusing on {lg_cam['target_class']} regions",
                                 width="stretch",
                             )
                         elif res.get("gradcam") and gradcam_model != "efficientnet_b0":
@@ -397,19 +393,18 @@ def main() -> None:
                                 width="stretch",
                             )
                         else:
-                            st.info("LeafGate-EfficientNet Grad-CAM comparison activates once `leafgate_efficientnet_best.pth` is loaded.")
+                            st.info("LeafGate-EfficientNet Grad-CAM displays when `leafgate_efficientnet_best.pth` is loaded.")
 
-                    # Visual Row 2: PlantSeg Detection & Segmentation
                     st.subheader("PlantSeg lesion detection and segmentation")
                     loc_cols = st.columns(2)
                     with loc_cols[0]:
                         det_out = res.get("detection", {}).get(det_model)
                         if det_out:
-                            badge = f"REAL trained weights ({det_out['weight_file']})" if not det_out["is_fallback_preview"] else "HSV color preview (heavy .pth in Drive)"
+                            badge = f"Trained weights ({det_out['weight_file']})" if not det_out["is_fallback_preview"] else "HSV color preview (heavy .pth archived in Drive)"
                             st.image(
                                 det_out["overlay_image"],
                                 caption=f"{det_out['name']}: {det_out['num_boxes']} box(es) · {det_out['inference_ms']:.0f} ms · {badge}",
-                                alt=f"Object detection overlay from {det_out['name']} with {det_out['num_boxes']} detected lesion boxes",
+                                alt=f"Object detection overlay from {det_out['name']} with {det_out['num_boxes']} bounding boxes",
                                 width="stretch",
                             )
                             if det_out["boxes"]:
@@ -433,23 +428,22 @@ def main() -> None:
                     with loc_cols[1]:
                         seg_out = res.get("segmentation", {}).get(seg_model)
                         if seg_out:
-                            badge = f"REAL trained weights ({seg_out['weight_file']})" if not seg_out["is_fallback_preview"] else "HSV mask preview (heavy .pth in Drive)"
+                            badge = f"Trained weights ({seg_out['weight_file']})" if not seg_out["is_fallback_preview"] else "HSV mask preview (heavy .pth archived in Drive)"
                             st.image(
                                 seg_out["overlay_image"],
                                 caption=f"{seg_out['name']}: {seg_out['lesion_area_pct']:.1f}% lesion area · {seg_out['inference_ms']:.0f} ms · {badge}",
-                                alt=f"Binary lesion segmentation overlay from {seg_out['name']} covering {seg_out['lesion_area_pct']:.1f} percent of leaf pixels",
+                                alt=f"Binary lesion segmentation overlay from {seg_out['name']} marking {seg_out['lesion_area_pct']:.1f} percent of pixels",
                                 width="stretch",
                             )
                         else:
                             st.info("Segmentation task disabled in the sidebar.")
 
-                    # All Members' Predictions Table & Chart
                     if run_cls and res.get("classification"):
                         st.subheader("All members' model predictions")
                         rows: list[dict[str, Any]] = []
                         if run_bonus and lg_res.get("status") == "ok":
                             rows.append({
-                                "Stage": "Bonus Option 1 (Proposed)",
+                                "Stage": "Option 1 (Proposed Architecture)",
                                 "Model": lg_res["name"],
                                 "Member": lg_res["member"],
                                 "Predicted label": lg_res["label"],
@@ -496,7 +490,7 @@ def main() -> None:
                                 df_pred,
                                 width="stretch",
                                 hide_index=True,
-                                alt="Predicted disease label, confidence, and latency across all team models",
+                                alt="Predicted disease label, confidence, and inference latency across all integrated models",
                             )
                         with c_bar:
                             chart_df = df_pred.set_index("Model")[["P(Diseased)"]]
@@ -508,13 +502,43 @@ def main() -> None:
 
     if tab_compare.open:
         with tab_compare:
-            st.header("Bonus Option 1 architectural ablation (LeafGate-EfficientNet)")
+            st.header("Option 1 controlled architectural ablation (LeafGate-EfficientNet)")
             st.caption(
-                "Controlled 4-variant internal architecture study on the exact shared Mendeley split "
+                "4-variant architectural study on the shared Mendeley Tomato split "
                 "(870 development images across 5 stratified folds, seed=42; single untouched evaluation on 160 held-out test images)."
             )
 
             if bonus and bonus.get("variants"):
+                v_van = bonus["variants"]["vanilla_efficientnet_b0"]
+                v_cbam = bonus["variants"]["efficientnet_b0_cbam"]
+                v_lg = bonus["variants"]["leafgate_efficientnet"]
+
+                k1, k2, k3, k4 = st.columns(4)
+                k1.metric(
+                    "Best held-out test accuracy",
+                    f"{v_cbam['test']['accuracy']*100:.2f}%",
+                    f"EfficientNetB0 + CBAM (F1 {v_cbam['test']['macro_f1']:.4f}, 0 FN)",
+                    height="stretch",
+                )
+                k2.metric(
+                    "CBAM false-positive reduction",
+                    "-33.3%",
+                    f"{v_van['test']['fp']} → {v_cbam['test']['fp']} FP · {v_cbam['cpu_inference_ms']:.2f} ms CPU",
+                    height="stretch",
+                )
+                k3.metric(
+                    "Top 5-fold CV & test ROC-AUC",
+                    f"{v_lg['test']['roc_auc']:.4f}",
+                    f"LeafGate Full · CV {v_lg['cv_acc_mean']*100:.2f}% ± {v_lg['cv_acc_std']*100:.2f}%",
+                    height="stretch",
+                )
+                k4.metric(
+                    "Disease recall (all 4 variants)",
+                    "100.0%",
+                    "0 missed diseased leaves (0 / 80 FN)",
+                    height="stretch",
+                )
+
                 b_rows: list[dict[str, Any]] = []
                 b_chart: list[dict[str, Any]] = []
                 for vk in LeafGateEfficientNet.VARIANT_CONFIGS:
@@ -531,72 +555,86 @@ def main() -> None:
                         "5-Fold CV F1": f"{vd['cv_f1_mean']:.4f} ± {vd['cv_f1_std']:.4f}",
                         "5-Fold CV AUC": f"{vd['cv_auc_mean']:.4f} ± {vd['cv_auc_std']:.4f}",
                         "Test Acc": round(tm["accuracy"], 4),
-                        "Test Macro F1": round(tm["macro_f1"], 4),
-                        "Test Recall (D)": round(tm["diseased_recall"], 4),
-                        "Test FN": int(tm["fn"]),
+                        "Test F1": round(tm["macro_f1"], 4),
+                        "Test AUC": round(tm["roc_auc"], 4),
+                        "Recall (D)": round(tm["diseased_recall"], 4),
+                        "FN / FP": f"{int(tm['fn'])} / {int(tm['fp'])}",
                     })
                     b_chart.append({
                         "Variant": vd["display_name"],
                         "5-Fold CV Acc": round(float(vd["cv_acc_mean"]), 4),
                         "Held-Out Test Acc": round(float(tm["accuracy"]), 4),
+                        "Test ROC-AUC": round(float(tm["roc_auc"]), 4),
                     })
                 st.dataframe(
                     pd.DataFrame(b_rows),
                     width="stretch",
                     hide_index=True,
-                    alt="Controlled 4-variant ablation results for LeafGate-EfficientNet across 5-fold CV and held-out test set",
+                    alt="Controlled 4-variant ablation metrics for LeafGate-EfficientNet across 5-fold CV and held-out test set",
                 )
 
-                mc_test = bonus.get("mcnemar_test_160", {})
-                mc_oof = bonus.get("mcnemar_oof_870", {})
-                if mc_test:
-                    m1, m2, m3, m4 = st.columns(4)
-                    m1.metric("Test error reduction", f"{mc_test.get('relative_error_reduction_pct', 0.0):.1f}%", f"{mc_test.get('baseline_errors')} → {mc_test.get('proposed_errors')} errors", height="stretch")
-                    m2.metric("Test McNemar exact p", f"{mc_test.get('mcnemar_exact_p', 1.0):.4f}", f"Fixed {mc_test.get('contingency_2x2', {}).get('fixed_by_leafgate_n01', 0)} vs regressed {mc_test.get('contingency_2x2', {}).get('regressed_n10', 0)}", height="stretch")
-                    m3.metric("OOF (870) error reduction", f"{mc_oof.get('relative_error_reduction_pct', 0.0):.1f}%", f"{mc_oof.get('baseline_errors')} → {mc_oof.get('proposed_errors')} errors", height="stretch")
-                    m4.metric("OOF McNemar exact p", f"{mc_oof.get('mcnemar_exact_p', 1.0):.4f}", "5-fold OOF paired comparison", height="stretch")
-
-                if b_chart:
-                    st.bar_chart(
-                        pd.DataFrame(b_chart).set_index("Variant"),
-                        height=300,
-                        alt="Comparison of 5-fold CV accuracy and held-out test accuracy across the 4 LeafGate ablation variants",
-                    )
-            else:
                 st.info(
-                    "Run `Colab_Bonus_And_Missing_Weights.ipynb` on Colab L4 GPU and extract `bonus_ablation_results.json` + "
-                    "`weights/leafgate_efficientnet_best.pth` to populate verified GPU ablation metrics here (zero fabricated numbers).",
-                    title="Awaiting Colab L4 GPU bonus ablation run",
+                    "**When architectural modification helps vs. when fixed priors hurt:** Inserting adaptive **CBAM** attention "
+                    "at stages 3 and 5 (`EfficientNetB0 + CBAM`, +4.3K params, +0.11%) achieves the strongest held-out test accuracy "
+                    "(**96.25%**, Macro F1 **0.9624**, **0 FN**, cutting false positives by **33.3%** from 9 to 6 at faster **23.05 ms** CPU latency). "
+                    "Adding the explicit agronomic **Color-Prior Gate** (`LeafGate-EfficientNet` full) preserves top 5-fold CV (**99.31% ± 0.48%**), "
+                    "achieves the highest threshold-free ranking separability (**0.9997** CV / **0.9956** test ROC-AUC), and maintains **100% disease recall (0 FN)**, "
+                    "but shifts probability calibration conservatively upward on sun-glared or naturally yellowing healthy test leaves (16 FP at threshold 0.50; McNemar exact p = 0.0391 vs. Vanilla).",
+                    title="Key ablation insight",
+                    icon=":material/insights:",
                 )
-                spec_df = pd.DataFrame(get_leafgate_architecture_specs()).drop(columns=["key"])
+
+                st.bar_chart(
+                    pd.DataFrame(b_chart).set_index("Variant"),
+                    height=300,
+                    alt="5-fold CV accuracy, held-out test accuracy, and test ROC-AUC across the four architectural variants",
+                )
+            else:
+                spec_df = pd.DataFrame(get_leafgate_architecture_specs())
                 st.dataframe(
                     spec_df,
                     width="stretch",
                     hide_index=True,
-                    alt="Verified parameter counts and analytical MFLOPs for all four LeafGate-EfficientNet ablation variants",
+                    alt="Parameter counts and analytical MFLOPs for all four LeafGate-EfficientNet ablation variants",
                 )
 
-            # Display architecture diagram and bonus Grad-CAM figure if present
             arch_fig = BASE_DIR / "assets" / "paper_figs" / "fig_leafgate_architecture.png"
+            cm_fig = BASE_DIR / "assets" / "paper_figs" / "fig_bonus_confusion_matrices.png"
+            curve_fig = BASE_DIR / "assets" / "paper_figs" / "fig_bonus_training_curves.png"
             gcam_fig = BASE_DIR / "assets" / "paper_figs" / "fig_bonus_gradcam_comparison.png"
-            if arch_fig.exists() or gcam_fig.exists():
+
+            if arch_fig.exists() or curve_fig.exists():
                 fc1, fc2 = st.columns(2)
                 if arch_fig.exists():
                     with fc1:
                         st.image(
                             str(arch_fig),
                             caption="LeafGate-EfficientNet internal architecture (Color-Prior Gate + CBAM + Multi-Scale Head)",
-                            alt="Architectural block diagram of LeafGate-EfficientNet showing internal EfficientNetB0 stages, color-prior gate branch, CBAM modules, and multi-scale fusion head",
+                            alt="Architectural block diagram of LeafGate-EfficientNet showing internal stages, color-prior branch, CBAM, and multi-scale head",
                             width="stretch",
                         )
-                if gcam_fig.exists():
+                if curve_fig.exists():
                     with fc2:
                         st.image(
-                            str(gcam_fig),
-                            caption="Side-by-side held-out test Grad-CAM and learned Color-Prior Spatial Gate comparison",
-                            alt="Four-column comparison of original leaves, Vanilla EfficientNetB0 Grad-CAM, LeafGate Color-Prior Gate, and LeafGate-EfficientNet Grad-CAM",
+                            str(curve_fig),
+                            caption="5-fold validation LS-Focal loss and Macro F1 curves (mean ± std)",
+                            alt="Validation loss and macro F1 learning curves showing lower validation loss for LeafGate-EfficientNet across 16 epochs",
                             width="stretch",
                         )
+            if cm_fig.exists():
+                st.image(
+                    str(cm_fig),
+                    caption="Held-out test confusion matrices across all 4 ablation variants (0 FN across all variants; CBAM cuts FP from 9 to 6)",
+                    alt="Four confusion matrices showing 71/9, 74/6, 65/15, and 64/16 healthy predictions and 80/80 diseased recall",
+                    width="stretch",
+                )
+            if gcam_fig.exists():
+                st.image(
+                    str(gcam_fig),
+                    caption="Side-by-side Grad-CAM and learned Color-Prior Spatial Gate comparison on held-out Mendeley test leaves",
+                    alt="Four-row comparison of original leaves, Vanilla EfficientNetB0 Grad-CAM, LeafGate Color-Prior Gate, and LeafGate-EfficientNet Grad-CAM",
+                    width="stretch",
+                )
 
             st.divider()
             st.header("Option 2 multi-model framework & verified Assignment 2 benchmarks")
@@ -665,7 +703,7 @@ def main() -> None:
                         alt="Option 2 five-fold cross-validation versus held-out test accuracy",
                     )
 
-            st.subheader("Verified Assignment 2 benchmarks (fine-tuned on Colab GPU)")
+            st.subheader("Verified Assignment 2 benchmarks (fine-tuned on GPU)")
             c1, c2 = st.columns(2)
             with c1:
                 st.markdown("**Classification (Mendeley Tomato, 160 test)**")
@@ -720,9 +758,9 @@ def main() -> None:
 
             st.subheader("Active checkpoint status (Cloud lightweight vs. Google Drive drop-in)")
             st.caption(
-                "To keep GitHub files strictly under 100 MB and Streamlit Community Cloud peak RAM safely under 1 GB, "
-                "lightweight real trained weights (LeafGate-EfficientNet, A1/A2 classifiers, Option 2 fusion, and Layal's real PlantSeg YOLOv8n `det_yolov8n.pt`) "
-                "are bundled in the repository. Heavy PlantSeg checkpoints (98–170 MB `.pth` files) are archived in Google Drive and auto-detected on drop-in into `weights/`."
+                "Lightweight trained checkpoints (LeafGate-EfficientNet, Vanilla ablation baseline, A1/A2 classifiers, Option 2 fusion, "
+                "and PlantSeg YOLOv8n `det_yolov8n.pt`) are bundled in the repository to stay under GitHub's 100 MB file limit and "
+                "Streamlit Cloud's 1 GB RAM limit. Heavy PlantSeg checkpoints (93–166 MB `.pth` files) are archived in Google Drive and auto-loaded locally when placed in `weights/`."
             )
             inv_df = _build_checkpoint_inventory(pipeline)
             st.dataframe(
@@ -740,13 +778,13 @@ def main() -> None:
                     "- **Detection & Segmentation:** *PlantSeg Tomato Subset* (Zenodo, CC-BY-NC) — 667 images (460 train / 74 val / 133 test), 7 tomato diseases, 6,348 COCO bounding boxes, binary pixel lesion masks."
                 )
             with col_d2:
-                st.subheader("Modular pipeline (`pipeline/`)")
+                st.subheader("Unified pipeline (`pipeline/`)")
                 st.markdown(
-                    "- `proposed_model.py`: Bonus Option 1 **`LeafGate-EfficientNet`** (Color-Prior Gate + CBAM + Multi-Scale Head).\n"
+                    "- `proposed_model.py` & `train_leafgate_bonus.py`: Option 1 **`LeafGate-EfficientNet`** (Color-Prior Gate + CBAM + Multi-Scale Head).\n"
                     "- `classify.py`: Runs `LeafGate-EfficientNet`, A1 classical & CNNs, and all 4 A2 pretrained CNNs.\n"
-                    "- `fusion.py`: Computes Option 2a OOF weighted score ensemble and Option 2b HOG+LBP+deep feature fusion.\n"
-                    "- `gradcam.py`: Generates side-by-side Vanilla vs. `LeafGate-EfficientNet` Grad-CAM overlays.\n"
-                    "- `detect.py` & `segment.py`: Run real trained `YOLOv8n` + lazy auto drop-in for all heavy PlantSeg `.pth` checkpoints.\n"
+                    "- `fusion.py` & `train_option2_local.py`: Option 2a OOF weighted ensemble and Option 2b feature fusion.\n"
+                    "- `gradcam.py`: Side-by-side Vanilla vs. `LeafGate-EfficientNet` Grad-CAM.\n"
+                    "- `detect.py` & `segment.py`: Live `YOLOv8n` + lazy drop-in for all heavy PlantSeg `.pth` models.\n"
                     "- `unified.py`: Single `analyze(image)` entry point."
                 )
 
