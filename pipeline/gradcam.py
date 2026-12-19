@@ -1,4 +1,4 @@
-"""Grad-CAM explainability module for the A2 CNN classifiers."""
+"""Grad-CAM explainability module for A2 CNN classifiers and Bonus LeafGate-EfficientNet."""
 
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ from pipeline.utils import get_cls_transform, get_device
 
 
 def _get_target_layer(model_key: str, model: nn.Module) -> nn.Module:
+    if hasattr(model, "get_gradcam_target_layer"):
+        return model.get_gradcam_target_layer()
     if model_key == "efficientnet_b0":
         return model.features[-1]
     if model_key == "densenet121":
@@ -27,12 +29,22 @@ def _get_target_layer(model_key: str, model: nn.Module) -> nn.Module:
     raise ValueError(f"Grad-CAM target layer not defined for {model_key}")
 
 
+def _border_clutter_ratio(cam_2d: np.ndarray, border_frac: float = 0.15) -> float:
+    """Fraction of total Grad-CAM activation energy falling along outer image borders (soil/clutter proxy)."""
+    h, w = cam_2d.shape
+    bh, bw = max(1, int(h * border_frac)), max(1, int(w * border_frac))
+    total = float(cam_2d.sum()) + 1e-8
+    mask = np.ones((h, w), dtype=bool)
+    mask[bh : h - bh, bw : w - bw] = False
+    return float(cam_2d[mask].sum() / total)
+
+
 def generate_gradcam(
     model_key: str,
     model: nn.Module,
     pil_img: Image.Image,
     input_size: int,
-    class_names: list[str] = ("Healthy", "Diseased"),
+    class_names: list[str] | tuple[str, ...] = ("Healthy", "Diseased"),
 ) -> dict[str, Any]:
     """Compute Grad-CAM overlay for the predicted class without parameter gradient buffers."""
     t0 = time.perf_counter()
@@ -42,7 +54,6 @@ def generate_gradcam(
     captured: list[torch.Tensor] = []
 
     def fwd_hook(_module: nn.Module, _inp: Any, out: torch.Tensor) -> torch.Tensor:
-        # Detach from frozen backbone layers and track gradients only from this feature map onward.
         act_leaf = out.detach().requires_grad_(True)
         captured.append(act_leaf)
         return act_leaf
@@ -82,6 +93,7 @@ def generate_gradcam(
             "confidence": confidence,
             "overlay_image": Image.fromarray(blended),
             "heatmap_array": cam_resized,
+            "border_attention_pct": round(_border_clutter_ratio(cam_resized) * 100.0, 1),
             "inference_ms": dt_ms,
         }
     finally:
@@ -89,3 +101,29 @@ def generate_gradcam(
         captured.clear()
         del tensor, logits, probs, score, act, grad, weights, cam
         gc.collect()
+
+
+def generate_side_by_side_gradcam(
+    vanilla_model: nn.Module,
+    leafgate_model: nn.Module | None,
+    pil_img: Image.Image,
+    class_names: list[str] | tuple[str, ...] = ("Healthy", "Diseased"),
+) -> dict[str, Any]:
+    """Generate side-by-side Vanilla EfficientNetB0 vs. LeafGate-EfficientNet Grad-CAM."""
+    van_key = "vanilla_efficientnet_b0" if hasattr(vanilla_model, "get_gradcam_target_layer") else "efficientnet_b0"
+    vanilla_res = generate_gradcam(van_key, vanilla_model, pil_img, input_size=224, class_names=class_names)
+    if leafgate_model is None:
+        return {
+            "status": "vanilla_only",
+            "vanilla": vanilla_res,
+            "leafgate": None,
+            "total_ms": vanilla_res["inference_ms"],
+        }
+    lg_res = generate_gradcam("leafgate_efficientnet", leafgate_model, pil_img, input_size=224, class_names=class_names)
+    return {
+        "status": "ok",
+        "vanilla": vanilla_res,
+        "leafgate": lg_res,
+        "border_delta_pct": round(lg_res["border_attention_pct"] - vanilla_res["border_attention_pct"], 1),
+        "total_ms": vanilla_res["inference_ms"] + lg_res["inference_ms"],
+    }

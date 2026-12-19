@@ -1,7 +1,8 @@
-"""Semantic segmentation module for all 4 PlantSeg binary lesion models."""
+"""Semantic segmentation module for all 4 PlantSeg binary lesion models with lazy low-RAM drop-in."""
 
 from __future__ import annotations
 
+import gc
 import time
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,6 @@ from pipeline.utils import get_device, get_seg_transform
 def build_segmenter(model_key: str) -> torch.nn.Module:
     """Instantiate one of the 4 binary lesion segmentation architectures."""
     if model_key != "fcn_resnet50":
-        # Imported only when a trained segmentation weight file exists, since it is a heavy import.
         import segmentation_models_pytorch as smp
     if model_key == "unet_resnet34":
         return smp.Unet(encoder_name="resnet34", encoder_weights=None, in_channels=3, classes=1)
@@ -36,7 +36,7 @@ def build_segmenter(model_key: str) -> torch.nn.Module:
 
 
 def _color_lesion_preview_mask(pil_img: Image.Image) -> np.ndarray:
-    """Explicitly labeled HSV preview mask used only when Colab .pth weights are absent."""
+    """Explicitly labeled HSV preview mask used only when heavy .pth weights are absent."""
     rgb = np.asarray(pil_img.convert("RGB"))
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
     mask_brown = cv2.inRange(hsv, np.array([8, 45, 25]), np.array([28, 255, 210]))
@@ -67,12 +67,12 @@ def draw_mask_overlay(
     if is_fallback_preview:
         draw = ImageDraw.Draw(out)
         draw.rectangle([0, 0, out.width, 18], fill=(30, 41, 59))
-        draw.text((6, 3), "HSV Mask Preview Only (drop Colab .pth weights into weights/)", fill=(255, 255, 255), font=ImageFont.load_default())
+        draw.text((6, 3), "HSV Mask Preview (drop heavy .pth from Drive into weights/)", fill=(255, 255, 255), font=ImageFont.load_default())
     return out
 
 
 class SegmentationManager:
-    """Loads and runs all 4 PlantSeg binary lesion segmentation models."""
+    """Detects and lazily loads all 4 PlantSeg binary lesion segmentation checkpoints (low-RAM safe)."""
 
     def __init__(self, config: dict[str, Any], base_dir: Path) -> None:
         self.config = config
@@ -80,23 +80,64 @@ class SegmentationManager:
         self.weights_dir = base_dir / config["paths"]["weights_dir"]
         self.device = get_device()
         self.models: dict[str, torch.nn.Module] = {}
+        self.weight_paths: dict[str, Path] = {}
         self.status: dict[str, str] = {}
-        self._load_all()
+        self._active_key: str | None = None
+        self._scan_weights()
 
-    def _load_all(self) -> None:
+    def _resolve_weight_path(self, spec: dict[str, Any]) -> Path | None:
+        candidates = [spec["weight_file"]] + list(spec.get("alternate_weight_files", []))
+        for fn in candidates:
+            p = self.weights_dir / fn
+            if p.exists():
+                return p
+        return None
+
+    def _scan_weights(self) -> None:
         seg_cfg = self.config["segmentation"]["models"]
         for key, spec in seg_cfg.items():
-            wpath = self.weights_dir / spec["weight_file"]
-            if not wpath.exists():
-                self.status[key] = "pending_colab_weights"
-                continue
+            wpath = self._resolve_weight_path(spec)
+            if wpath is None:
+                self.status[key] = "drive_archive_only"
+            else:
+                self.weight_paths[key] = wpath
+                self.status[key] = "ready_drop_in"
+
+    def _ensure_loaded(self, key: str) -> bool:
+        if key in self.models:
+            return True
+        wpath = self.weight_paths.get(key)
+        if wpath is None or not wpath.exists():
+            return False
+
+        # Keep only one heavy segmenter resident in memory at a time
+        if self._active_key is not None and self._active_key in self.models:
+            del self.models[self._active_key]
+            self.status[self._active_key] = "ready_drop_in"
+            self._active_key = None
+            gc.collect()
+
+        try:
             model = build_segmenter(key)
-            ckpt = torch.load(wpath, map_location="cpu", weights_only=False)
-            state = ckpt["state_dict"] if isinstance(ckpt, dict) and "state_dict" in ckpt else ckpt
-            model.load_state_dict(state, strict=False)
-            model.to(self.device).eval()
-            self.models[key] = model
-            self.status[key] = "loaded"
+        except ImportError:
+            self.status[key] = "missing_smp_pkg"
+            return False
+
+        ckpt = torch.load(wpath, map_location="cpu", weights_only=False)
+        state = ckpt["state_dict"] if isinstance(ckpt, dict) and "state_dict" in ckpt else ckpt
+        model.load_state_dict(state, strict=False)
+        model.to(self.device).eval()
+        for p in model.parameters():
+            p.requires_grad_(False)
+        self.models[key] = model
+        self._active_key = key
+        self.status[key] = "loaded_trained"
+        del ckpt, state
+        gc.collect()
+        return True
+
+    def is_trained_available(self, key: str) -> bool:
+        return self.status.get(key) in ("loaded_trained", "ready_drop_in")
 
     def predict(
         self,
@@ -114,12 +155,13 @@ class SegmentationManager:
                 continue
             spec = seg_cfg[key]
             t0 = time.perf_counter()
-            if key in self.models:
+            if self._ensure_loaded(key):
                 tensor = get_seg_transform(spec["input_size"])(pil_img).unsqueeze(0).to(self.device)
-                with torch.no_grad():
+                with torch.inference_mode():
                     out = self.models[key](tensor)
                     logits = out["out"] if isinstance(out, dict) else out
                     prob_map = torch.sigmoid(logits)[0, 0].cpu().numpy()
+                del tensor, out, logits
                 mask = (prob_map >= mask_threshold).astype(np.uint8)
                 mask = cv2.resize(mask, (pil_img.width, pil_img.height), interpolation=cv2.INTER_NEAREST)
                 dt_ms = (time.perf_counter() - t0) * 1000.0
@@ -128,7 +170,8 @@ class SegmentationManager:
                 outputs[key] = {
                     "name": spec["display_name"],
                     "member": spec["member"],
-                    "weight_status": "loaded",
+                    "weight_status": "loaded_trained",
+                    "weight_file": self.weight_paths[key].name,
                     "is_fallback_preview": False,
                     "mask": mask,
                     "lesion_area_pct": round(lesion_pct, 2),
@@ -143,7 +186,8 @@ class SegmentationManager:
                 outputs[key] = {
                     "name": spec["display_name"],
                     "member": spec["member"],
-                    "weight_status": "pending_colab_weights",
+                    "weight_status": self.status.get(key, "drive_archive_only"),
+                    "weight_file": spec["weight_file"],
                     "is_fallback_preview": allow_preview_fallback,
                     "mask": mask,
                     "lesion_area_pct": round(lesion_pct, 2),

@@ -17,72 +17,58 @@
 4. **Layal Reda Mazi** (2305855, FAR)  
    - A1: LBP & Gabor (Tomato) | A2: MobileNetV2, YOLOv8n, U-Net (ResNet34)
 
-## Project Overview
+## Project Overview & Dual Main Contributions
 
-PlantCare AI combines all four members' Assignment 1 and Assignment 2 models into one modular Python package (`pipeline/`) and an interactive Streamlit web application (`app.py`):
+PlantCare AI unifies all four members' Assignment 1 and Assignment 2 models behind a single `analyze(image)` Python package (`pipeline/`) and a publicly hosted Streamlit web app (`app.py`), featuring **both** a genuine internal architectural modification (**Bonus Option 1**) and a multi-model fusion framework (**Option 2**):
 
-- **Datasets & Shared Splits:**
-  - *Classification:* Mendeley Tomato Leaf Disease Dataset (1,030 field photos: 696 train / 174 val / 160 held-out test, 5 stratified CV folds across the 870 development images).
-  - *Detection & Segmentation:* PlantSeg Tomato Subset (667 images: 460 train / 74 val / 133 test, 7 disease classes, 6,348 bounding boxes, and binary lesion masks).
-- **Option 2a — Score-Level Weighted Ensemble:** Combines the predicted probabilities of `EfficientNetB0`, `DenseNet121`, `ResNet50`, and `MobileNetV2` using simplex weights fitted strictly on 5-fold out-of-fold validation predictions (`97.13%` 5-fold CV accuracy, `90.00%` held-out test accuracy on CPU frozen backbones).
-- **Option 2b — Handcrafted + Deep Feature Fusion:** Concatenates A1 `HOG + LBP` descriptors (`1,924` dims) with `L2`-normalized deep embeddings from all 4 A2 CNNs (`5,632` dims) via fold-safe `StandardScaler + PCA` branches and a logistic regression meta-classifier.
-- **Explainability & Localization:** Computes Grad-CAM spatial attribution overlays for any selected A2 CNN backbone alongside PlantSeg bounding boxes and lesion masks behind a single `analyze(image)` entry point.
+- **Bonus Research Contribution (Option 1) — `LeafGate-EfficientNet` (`pipeline/proposed_model.py`):**
+  Direct internal modification of `EfficientNetB0` adding only +352K parameters (+8.8%, 4.36M total):
+  1. **Module A — Differentiable Color-Prior Spatial Lesion Gate (`ColorPriorLesionGate`):** Extracts 4 agronomic indices (`ExG`, `RGNI`, `CYI`, `SAT`) directly from RGB pixels, passes them through a lightweight 3×3 conv + sigmoid gate, and injects them multiplicatively via learnable residual scaling (`1 + alpha * G`) into intermediate stages `blocks[3]` (28×28) and `blocks[5]` (14×14).
+  2. **Module B — Dual Attention (`CBAMBlock`):** Channel + Spatial Attention after gated stages 3 and 5 to highlight fine necrotic/chlorotic textures and suppress soil/glare/hand clutter.
+  3. **Module C — Multi-Scale Lesion Fusion Head (`MultiScaleLesionHead`):** Joins mid-level `Avg+Max` descriptors (`28×28` + `14×14`) with final `7×7` semantics (`448`-dim projected vector + Dropout), trained with **Label-Smoothed Focal Loss** (`gamma=1.5`, `label_smoothing=0.05`) and Cosine Annealing.
+- **Option 2 — Multi-Model Framework (`pipeline/fusion.py`):**
+  Out-of-fold validation-weighted score ensemble (Option 2a: `97.13% ± 0.57%` 5-fold CV, `90.00%` test on frozen CPU backbones) + fold-safe HOG/LBP + deep embedding feature fusion (Option 2b).
+- **Real PlantSeg Localization & Explainability:**
+  Bundles Layal's real trained PlantSeg **YOLOv8n** (`weights/det_yolov8n.pt`, 6.5 MB) live on Streamlit Cloud, plus automatic lazy drop-in detection for heavy `.pth` PlantSeg checkpoints (`Faster R-CNN`, `RetinaNet`, `SSD300`, `U-Net`, `DeepLabV3+`, `FCN`, `FPN`) archived in Google Drive to keep every GitHub file strictly under 100 MB and Cloud peak RAM safely under 1 GB.
 
 ## Repository Structure
 
 ```text
 PlantCare_Final_Project/
-├── .streamlit/
-│   └── config.toml                     # Streamlit theme and upload limit config
-├── app.py                              # Streamlit web app (Analyze, Comparison, About)
+├── .streamlit/config.toml              # Theme & upload limits
+├── app.py                              # Streamlit web app (3 tabs, side-by-side Grad-CAM, Ablation)
 ├── config.yaml                         # Paths, validation limits, and model registry
-├── train_option2_local.py              # Local 5-fold CV, ablation, and weight export
-├── colab_train_export_all_weights.ipynb# Colab GPU training & weight export notebook
-├── option2_results.json                # 5-fold CV and held-out test Option 2 results
+├── Colab_Bonus_And_Missing_Weights.ipynb  # 1-click Colab L4 GPU bonus ablation & missing weights notebook
+├── bonus_ablation_results.json         # Exported 4-variant ablation + McNemar results (after Colab run)
+├── option2_results.json                # Verified Option 2 5-fold CV and held-out test results
 ├── verified_metrics.json               # Verified Assignment 1 and Assignment 2 metrics
-├── requirements.txt                    # Python package requirements
-├── packages.txt                        # System libraries (libgl1, libglib2.0-0) for cloud
+├── requirements.txt / packages.txt     # CPU PyTorch, Ultralytics, Streamlit Cloud dependencies
 ├── data_splits/                        # Shared CSV split and PlantSeg metadata tables
 ├── sample_images/                      # Held-out test leaf samples for quick testing
-├── weights/                            # Saved model checkpoints (.pth, .joblib, .json)
+├── weights/                            # Lightweight real checkpoints (<100 MB, <1 GB RAM)
 └── pipeline/
-    ├── __init__.py
+    ├── proposed_model.py               # Bonus Option 1: LeafGate-EfficientNet + ablation variants
+    ├── classify.py                     # LeafGate-EfficientNet, A1 classical/CNNs, 4 A2 CNNs
+    ├── fusion.py                       # Option 2a score ensemble & Option 2b feature fusion
+    ├── gradcam.py                      # Side-by-side Vanilla vs. LeafGate Grad-CAM
+    ├── detect.py                       # Live YOLOv8n + lazy drop-in Faster R-CNN, RetinaNet, SSD300
+    ├── segment.py                      # Lazy drop-in U-Net, DeepLabV3+, FCN, FPN
     ├── utils.py                        # Image validation, transforms, HOG/LBP/Gabor
-    ├── classify.py                     # A1 classical, A1 scratch CNNs, A2 CNNs
-    ├── fusion.py                       # Option 2a score ensemble and 2b feature fusion
-    ├── gradcam.py                      # Grad-CAM heatmap generation
-    ├── detect.py                       # Faster R-CNN, YOLOv8n, RetinaNet v2, SSD300
-    ├── segment.py                      # U-Net, DeepLabV3+, FCN, FPN
-    └── unified.py                      # Single analyze(image) pipeline entry point
+    └── unified.py                      # Single analyze(image) entry point
 ```
 
-## Local Setup & Running the App
+## Local Setup & Drop-In Heavy Weights
 
-1. Create or activate a Python 3.11–3.13 environment and install dependencies:
+1. Install dependencies:
    ```bash
    pip install -r requirements.txt
    ```
-2. Launch Streamlit from the repository root:
+   *(Optional for local heavy PlantSeg segmentation drop-in: `pip install segmentation-models-pytorch`)*
+2. Drop any heavy `.pth` PlantSeg checkpoints from Google Drive (`seg_unet_resnet34.pth` / `unet_best.pt`, `JanaAlsaaq_A2_RetinaNet.pth`, `RenadAlmadani_A2_FasterRCNN.pth`, etc.) into `weights/` — the pipeline auto-detects and lazy-loads them on demand.
+3. Launch Streamlit:
    ```bash
    streamlit run app.py
    ```
-3. Run the unified pipeline directly in Python:
-   ```python
-   from PIL import Image
-   from pipeline import analyze
-
-   img = Image.open("sample_images/sample_diseased_1.jpg")
-   result = analyze(img)
-   print(result["option2"]["score_ensemble"]["label"], result["timing_ms"])
-   ```
-
-## Training Full GPU Weights on Google Colab (Optional)
-
-The repository includes trained CPU classification heads, A1 baselines, and Option 2 fusion weights in `weights/`. To export full GPU fine-tuned weights and PlantSeg detection/segmentation weights:
-
-1. Open `colab_train_export_all_weights.ipynb` in Google Colab with a GPU runtime.
-2. Run all cells to train and package `plantcare_weights_bundle.zip`.
-3. Extract the exported `weights/` files and `option2_results.json` into the project root and restart Streamlit.
 
 ## Disclaimer
 

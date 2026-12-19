@@ -1,4 +1,4 @@
-"""Classification module covering A1 classical models, A1 scratch CNNs, and A2 pretrained CNNs."""
+"""Classification module covering Bonus LeafGate-EfficientNet, A1 models, and A2 pretrained CNNs."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import cv2
 import joblib
 import numpy as np
 from PIL import Image
@@ -16,6 +17,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torchvision import models, transforms
 
+from pipeline.proposed_model import LeafGateEfficientNet, load_leafgate_checkpoint
 from pipeline.utils import (
     extract_gabor,
     extract_hog,
@@ -197,7 +199,7 @@ def load_a2_classifier_low_mem(
         state = ckpt["state_dict"] if isinstance(ckpt, dict) and "state_dict" in ckpt else ckpt
         model.load_state_dict(state, assign=True)
         del state
-        status = "loaded_finetuned"
+        status = "loaded_finetuned_gpu"
 
     model.to(device).eval()
     for p in model.parameters():
@@ -206,8 +208,22 @@ def load_a2_classifier_low_mem(
     return model, status
 
 
+def _render_gate_overlay(pil_img: Image.Image, gate_tensor: torch.Tensor) -> Image.Image:
+    """Overlay the differentiable Color-Prior Spatial Lesion Gate map onto the input leaf."""
+    gmap = gate_tensor[0, 0].detach().cpu().numpy()
+    gmin, gmax = float(gmap.min()), float(gmap.max())
+    if gmax > gmin:
+        gmap = (gmap - gmin) / (gmax - gmin + 1e-8)
+    orig = np.asarray(pil_img.convert("RGB"))
+    g_rs = cv2.resize(gmap, (orig.shape[1], orig.shape[0]), interpolation=cv2.INTER_CUBIC)
+    heat_bgr = cv2.applyColorMap(np.uint8(np.clip(g_rs * 255.0, 0, 255)), cv2.COLORMAP_INFERNO)
+    heat_rgb = cv2.cvtColor(heat_bgr, cv2.COLOR_BGR2RGB)
+    blended = np.uint8(np.clip(0.55 * orig + 0.45 * heat_rgb, 0, 255))
+    return Image.fromarray(blended)
+
+
 class ClassificationManager:
-    """Loads and runs all A1 classical, A1 CNN, and A2 pretrained classifiers."""
+    """Loads and runs Bonus LeafGate-EfficientNet, A1 classical, A1 CNN, and A2 pretrained classifiers."""
 
     def __init__(self, config: dict[str, Any], base_dir: Path) -> None:
         self.config = config
@@ -216,8 +232,18 @@ class ClassificationManager:
         self.device = get_device()
         self.class_names = config["classes"]["binary"]  # ["Healthy", "Diseased"]
 
+        # Bonus Option 1: LeafGate-EfficientNet (+ controlled Vanilla ablation checkpoint)
+        self.leafgate_model: LeafGateEfficientNet | None = None
+        self.leafgate_meta: dict[str, Any] = {}
+        self.leafgate_status: str = "pending_colab_bonus_weights"
+        self.leafgate_weight_file: str = ""
+        self.vanilla_ablation_model: LeafGateEfficientNet | None = None
+        self.vanilla_ablation_status: str = "not_loaded"
+        self.leafgate_transform = get_cls_transform(224)
+
         self.a2_models: dict[str, nn.Module] = {}
         self.a2_status: dict[str, str] = {}
+        self.a2_weight_files: dict[str, str] = {}
         self.a2_transforms: dict[str, transforms.Compose] = {}
 
         self.a1_cnns: dict[str, nn.Module] = {}
@@ -232,24 +258,49 @@ class ClassificationManager:
 
         self._load_all()
 
+    def _resolve_a2_weight(self, spec: dict[str, Any]) -> Path | None:
+        """Prefer full GPU fine-tuned member checkpoint if dropped in; else use default local file."""
+        for alt in spec.get("alternate_weight_files", []):
+            p_alt = self.weights_dir / alt
+            if p_alt.exists():
+                return p_alt
+        p_def = self.weights_dir / spec["weight_file"]
+        return p_def if p_def.exists() else None
+
     def _load_all(self) -> None:
+        # 1) Load Bonus Option 1: LeafGate-EfficientNet (and optional Vanilla ablation baseline)
+        bonus_cfg = self.config.get("proposed_bonus", {})
+        if bonus_cfg:
+            self.leafgate_transform = get_cls_transform(int(bonus_cfg.get("input_size", 224)))
+            lg_path = self.weights_dir / bonus_cfg.get("weight_file", "leafgate_efficientnet_best.pth")
+            if lg_path.exists():
+                self.leafgate_model, self.leafgate_meta = load_leafgate_checkpoint(lg_path, device=self.device)
+                self.leafgate_status = "loaded_bonus_gpu"
+                self.leafgate_weight_file = lg_path.name
+            van_path = self.weights_dir / bonus_cfg.get("vanilla_ablation_file", "vanilla_efficientnet_b0_ablation.pth")
+            if van_path.exists():
+                self.vanilla_ablation_model, _ = load_leafgate_checkpoint(van_path, device=self.device)
+                self.vanilla_ablation_status = "loaded_ablation_baseline"
+
         cls_cfg = self.config["classification"]
 
-        # Load A2 pretrained classifiers
+        # 2) Load A2 pretrained classifiers
         for key, spec in cls_cfg["a2_models"].items():
             self.a2_transforms[key] = get_cls_transform(spec["input_size"])
-            wpath = self.weights_dir / spec["weight_file"]
-            if not wpath.exists():
+            wpath = self._resolve_a2_weight(spec)
+            if wpath is None:
                 self.a2_status[key] = "missing_weights"
+                self.a2_weight_files[key] = "missing"
                 continue
             ckpt = torch.load(wpath, map_location="cpu", weights_only=False)
             model, status = load_a2_classifier_low_mem(key, ckpt, dropout=spec["dropout"], device=self.device)
             self.a2_models[key] = model
             self.a2_status[key] = status
+            self.a2_weight_files[key] = wpath.name
             del ckpt
             gc.collect()
 
-        # Load A1 scratch CNNs
+        # 3) Load A1 scratch CNNs
         for key, spec in cls_cfg["a1_cnn_models"].items():
             wpath = self.weights_dir / spec["weight_file"]
             if not wpath.exists():
@@ -264,7 +315,7 @@ class ClassificationManager:
             self.a1_cnns[key] = model
             self.a1_cnn_status[key] = "loaded"
 
-        # Load A1 classical sklearn models
+        # 4) Load A1 classical sklearn models
         for key, spec in cls_cfg["a1_classical_models"].items():
             wpath = self.weights_dir / spec["weight_file"]
             if not wpath.exists():
@@ -272,6 +323,55 @@ class ClassificationManager:
                 continue
             self.a1_classical[key] = joblib.load(wpath)
             self.a1_classical_status[key] = "loaded"
+
+    def predict_leafgate(self, pil_img: Image.Image) -> dict[str, Any]:
+        """Run the Bonus Option 1 LeafGate-EfficientNet model and return prediction + Color-Prior Gate map."""
+        bonus_cfg = self.config.get("proposed_bonus", {})
+        dname = bonus_cfg.get("display_name", "LeafGate-EfficientNet (Bonus Option 1)")
+        if self.leafgate_model is None:
+            return {
+                "status": "pending_colab_bonus_weights",
+                "key": "leafgate_efficientnet",
+                "name": dname,
+                "member": bonus_cfg.get("member", "Group 10"),
+                "stage": "Option 1 Bonus (Proposed Architecture)",
+                "label": "Pending Colab Weights",
+                "prob_diseased": 0.0,
+                "confidence": 0.0,
+                "inference_ms": 0.0,
+                "weight_file": bonus_cfg.get("weight_file", "leafgate_efficientnet_best.pth"),
+                "gate_overlay_image": None,
+                "learned_alphas": {},
+            }
+
+        t0 = time.perf_counter()
+        tensor = self.leafgate_transform(pil_img).unsqueeze(0).to(self.device)
+        with torch.inference_mode():
+            logits, aux = self.leafgate_model(tensor, return_aux=True)
+            probs = torch.softmax(logits, dim=1)[0].cpu().numpy()
+        dt_ms = (time.perf_counter() - t0) * 1000.0
+        prob_diseased = float(probs[1])
+        pred_idx = int(prob_diseased >= 0.5)
+        gate_overlay = _render_gate_overlay(pil_img, aux["g3"]) if aux.get("g3") is not None else None
+        del tensor, logits
+
+        return {
+            "status": "ok",
+            "key": "leafgate_efficientnet",
+            "name": dname,
+            "member": bonus_cfg.get("member", "Group 10"),
+            "stage": "Option 1 Bonus (Proposed Architecture)",
+            "label": self.class_names[pred_idx],
+            "prob_diseased": prob_diseased,
+            "confidence": float(probs[pred_idx]),
+            "inference_ms": dt_ms,
+            "weight_file": self.leafgate_weight_file,
+            "gate_overlay_image": gate_overlay,
+            "learned_alphas": {
+                "alpha_s3": round(float(aux.get("alpha_s3", 0.0)), 4),
+                "alpha_s5": round(float(aux.get("alpha_s5", 0.0)), 4),
+            },
+        }
 
     def predict_all(
         self,
@@ -284,7 +384,7 @@ class ClassificationManager:
         a2_probs: dict[str, float] = {}
         deep_embeddings: dict[str, np.ndarray] = {}
 
-        # Always compute A2 models (or filter if requested, while keeping embeddings for Option 2)
+        # Always compute A2 models (while keeping embeddings for Option 2)
         for key, spec in cls_cfg["a2_models"].items():
             if key not in self.a2_models:
                 continue
@@ -315,6 +415,7 @@ class ClassificationManager:
                     "confidence": conf,
                     "inference_ms": dt_ms,
                     "weight_status": self.a2_status[key],
+                    "weight_file": self.a2_weight_files[key],
                 })
 
         # A1 Scratch CNNs
@@ -340,6 +441,7 @@ class ClassificationManager:
                 "confidence": float(probs[pred_idx]),
                 "inference_ms": dt_ms,
                 "weight_status": self.a1_cnn_status[key],
+                "weight_file": spec["weight_file"],
             })
 
         # A1 Classical Models (compute features on demand)
@@ -374,6 +476,7 @@ class ClassificationManager:
                 "confidence": float(probs[pred_idx]),
                 "inference_ms": dt_ms,
                 "weight_status": self.a1_classical_status[key],
+                "weight_file": spec["weight_file"],
             })
 
         return {

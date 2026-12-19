@@ -1,7 +1,8 @@
-"""Object detection module for all 4 PlantSeg detectors + optional visual lesion preview."""
+"""Object detection module for all 4 PlantSeg detectors with auto drop-in + low-RAM lazy loading."""
 
 from __future__ import annotations
 
+import gc
 import time
 from pathlib import Path
 from typing import Any
@@ -15,9 +16,11 @@ from torchvision.models.detection import (
     fasterrcnn_resnet50_fpn,
     retinanet_resnet50_fpn_v2,
     ssd300_vgg16,
+    _utils as det_utils,
 )
 from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
 from torchvision.models.detection.retinanet import RetinaNetClassificationHead
+from torchvision.models.detection.ssd import SSDClassificationHead
 
 from pipeline.utils import get_device
 
@@ -25,7 +28,7 @@ from pipeline.utils import get_device
 def build_torchvision_detector(model_key: str, num_classes: int = 8) -> torch.nn.Module:
     """Build Faster R-CNN, RetinaNet v2, or SSD300 with 8 PlantSeg classes (7 diseases + bg)."""
     if model_key == "faster_rcnn":
-        m = fasterrcnn_resnet50_fpn(weights=None, weights_backbone=None, min_size=640, max_size=640)
+        m = fasterrcnn_resnet50_fpn(weights=None, weights_backbone=None, min_size=640, max_size=640, box_detections_per_img=150)
         in_f = m.roi_heads.box_predictor.cls_score.in_features
         m.roi_heads.box_predictor = FastRCNNPredictor(in_f, num_classes)
         return m
@@ -38,21 +41,19 @@ def build_torchvision_detector(model_key: str, num_classes: int = 8) -> torch.nn
         return m
 
     if model_key == "ssd300":
-        m = ssd300_vgg16(weights=None, weights_backbone=None, num_classes=num_classes)
+        m = ssd300_vgg16(weights=None, weights_backbone=None)
+        in_ch = det_utils.retrieve_out_channels(m.backbone, (300, 300))
+        m.head.classification_head = SSDClassificationHead(in_ch, m.anchor_generator.num_anchors_per_location(), num_classes)
         return m
 
     raise ValueError(f"Unsupported torchvision detector key: {model_key}")
 
 
 def _color_lesion_preview_boxes(pil_img: Image.Image, max_boxes: int = 8) -> list[dict[str, Any]]:
-    """Explicitly labeled visual preview when trained PlantSeg detector weights are not yet loaded.
-
-    Uses LAB/HSV necrotic brown-yellow lesion thresholding to locate likely damaged spots.
-    """
+    """Explicitly labeled visual preview when a heavy .pth detector checkpoint is not locally present."""
     rgb = np.asarray(pil_img.convert("RGB"))
     h_img, w_img = rgb.shape[:2]
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
-    # Brown/yellow necrotic spots on leaves (excluding pure white/dark neutral background)
     mask_brown = cv2.inRange(hsv, np.array([8, 45, 25]), np.array([28, 255, 210]))
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     cleaned = cv2.morphologyEx(mask_brown, cv2.MORPH_OPEN, kernel)
@@ -83,27 +84,28 @@ def draw_detections(
     """Draw bounding boxes and labels on a copy of the input image."""
     canvas = pil_img.convert("RGB").copy()
     draw = ImageDraw.Draw(canvas)
-    line_w = max(2, min(canvas.width, canvas.height) // 180)
+    line_w = max(2, min(canvas.width, canvas.height) // 160)
     color = (230, 126, 34) if is_fallback_preview else (220, 38, 38)
     font = ImageFont.load_default()
 
     for item in boxes:
         x1, y1, x2, y2 = item["box"]
-        label = f"{item['label']} {item['confidence']:.2f}"
+        clean_lbl = str(item["label"]).replace("tomato_", "")
+        label = f"{clean_lbl} {item['confidence']:.2f}"
         draw.rectangle([x1, y1, x2, y2], outline=color, width=line_w)
         tx, ty = max(0, x1), max(0, y1 - 14)
         draw.rectangle([tx, ty, tx + len(label) * 6 + 6, ty + 14], fill=color)
         draw.text((tx + 3, ty + 1), label, fill=(255, 255, 255), font=font)
 
     if is_fallback_preview:
-        banner = "HSV Preview Only (drop Colab .pth/.pt weights into weights/)"
+        banner = "HSV Preview (drop heavy .pth from Drive into weights/ for this model)"
         draw.rectangle([0, 0, canvas.width, 18], fill=(30, 41, 59))
         draw.text((6, 3), banner, fill=(255, 255, 255), font=font)
     return canvas
 
 
 class DetectionManager:
-    """Loads and runs the 4 PlantSeg object detectors when trained weights exist."""
+    """Loads lightweight YOLOv8n at startup and supports automatic drop-in lazy loading for heavy .pth detectors."""
 
     def __init__(self, config: dict[str, Any], base_dir: Path) -> None:
         self.config = config
@@ -114,27 +116,74 @@ class DetectionManager:
         self.id_to_disease = {i + 1: d for i, d in enumerate(self.diseases)}
 
         self.models: dict[str, Any] = {}
+        self.weight_paths: dict[str, Path] = {}
         self.status: dict[str, str] = {}
-        self._load_all()
+        self._active_heavy_key: str | None = None
+        self._scan_and_load_lightweight()
 
-    def _load_all(self) -> None:
+    def _resolve_weight_path(self, spec: dict[str, Any]) -> Path | None:
+        candidates = [spec["weight_file"]] + list(spec.get("alternate_weight_files", []))
+        for fn in candidates:
+            p = self.weights_dir / fn
+            if p.exists():
+                return p
+        return None
+
+    def _scan_and_load_lightweight(self) -> None:
         det_cfg = self.config["detection"]["models"]
         for key, spec in det_cfg.items():
-            wpath = self.weights_dir / spec["weight_file"]
-            if not wpath.exists():
-                self.status[key] = "pending_colab_weights"
+            wpath = self._resolve_weight_path(spec)
+            if wpath is None:
+                self.status[key] = "drive_archive_only"
                 continue
+            self.weight_paths[key] = wpath
             if key == "yolov8n":
+                try:
+                    from ultralytics import YOLO
+                    self.models[key] = YOLO(str(wpath))
+                    self.status[key] = "loaded_trained"
+                except ImportError:
+                    self.status[key] = "missing_ultralytics_pkg"
+            else:
+                # Heavy torchvision detector present on disk -> lazy-load on demand to keep startup RAM low
+                self.status[key] = "ready_drop_in"
+
+    def _ensure_loaded(self, key: str) -> bool:
+        if key in self.models:
+            return True
+        wpath = self.weight_paths.get(key)
+        if wpath is None or not wpath.exists():
+            return False
+        if key == "yolov8n":
+            try:
                 from ultralytics import YOLO
                 self.models[key] = YOLO(str(wpath))
-            else:
-                model = build_torchvision_detector(key, num_classes=len(self.diseases) + 1)
-                ckpt = torch.load(wpath, map_location="cpu", weights_only=False)
-                state = ckpt["state_dict"] if isinstance(ckpt, dict) and "state_dict" in ckpt else ckpt
-                model.load_state_dict(state)
-                model.to(self.device).eval()
-                self.models[key] = model
-            self.status[key] = "loaded"
+                self.status[key] = "loaded_trained"
+                return True
+            except ImportError:
+                return False
+
+        # Evict any previously loaded heavy detector before loading another (>140 MB each)
+        if self._active_heavy_key is not None and self._active_heavy_key in self.models:
+            del self.models[self._active_heavy_key]
+            self.status[self._active_heavy_key] = "ready_drop_in"
+            self._active_heavy_key = None
+            gc.collect()
+
+        model = build_torchvision_detector(key, num_classes=len(self.diseases) + 1)
+        ckpt = torch.load(wpath, map_location="cpu", weights_only=False)
+        state = ckpt["state_dict"] if isinstance(ckpt, dict) and "state_dict" in ckpt else ckpt
+        model.load_state_dict(state)
+        model.to(self.device).eval()
+        self.models[key] = model
+        self._active_heavy_key = key
+        self.status[key] = "loaded_trained"
+        del ckpt, state
+        gc.collect()
+        return True
+
+    def is_trained_available(self, key: str) -> bool:
+        return self.status.get(key) in ("loaded_trained", "ready_drop_in")
 
     def predict(
         self,
@@ -152,14 +201,15 @@ class DetectionManager:
                 continue
             spec = det_cfg[key]
             t0 = time.perf_counter()
-            if key in self.models:
+            if self._ensure_loaded(key):
                 boxes = self._run_trained_detector(key, pil_img, conf_threshold)
                 dt_ms = (time.perf_counter() - t0) * 1000.0
                 vis = draw_detections(pil_img, boxes, is_fallback_preview=False)
                 outputs[key] = {
                     "name": spec["display_name"],
                     "member": spec["member"],
-                    "weight_status": "loaded",
+                    "weight_status": "loaded_trained",
+                    "weight_file": self.weight_paths[key].name,
                     "is_fallback_preview": False,
                     "boxes": boxes,
                     "num_boxes": len(boxes),
@@ -173,7 +223,8 @@ class DetectionManager:
                 outputs[key] = {
                     "name": spec["display_name"],
                     "member": spec["member"],
-                    "weight_status": "pending_colab_weights",
+                    "weight_status": self.status.get(key, "drive_archive_only"),
+                    "weight_file": spec["weight_file"],
                     "is_fallback_preview": allow_preview_fallback,
                     "boxes": boxes,
                     "num_boxes": len(boxes),
@@ -204,7 +255,7 @@ class DetectionManager:
             return boxes_out
 
         tensor = transforms.ToTensor()(pil_img.convert("RGB")).to(self.device)
-        with torch.no_grad():
+        with torch.inference_mode():
             pred = self.models[key]([tensor])[0]
         scores = pred["scores"].cpu().numpy()
         labels = pred["labels"].cpu().numpy()

@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 Final_Submission_Dec19/
+Drive_Ready_Submission/
 _private_notes/
 data_cache/
 .DS_Store
@@ -11,11 +12,35 @@ data_cache/
 Speaking_Script_and_QA.md
 Demo_Video_Guide.md
 PlantCare_AI_Final_Presentation.pptx
+PlantCare_AI_Final_Presentation.pdf
 build_ieee_paper.py
 generate_paper_figures.py
 generate_pptx.py
 generate_charts.py
 create_colab_notebook.py
+create_bonus_colab_notebook.py
 verify_app.py
-assets/
-PlantCare_AI_Final_Presentation.pdf
+
+# Heavy >50 MB PlantSeg .pth checkpoints stay archived in Google Drive (auto-detected if dropped into weights/)
+weights/det_faster_rcnn.pth
+weights/det_retinanet.pth
+weights/det_ssd300.pth
+weights/seg_*.pth
+weights/unet_best.pt
+weights/*_A2_FasterRCNN.pth
+weights/*_A2_RetinaNet.pth
+weights/*_A2_SSD300.pth
+weights/*_A2_DeepLabV3Plus.pth
+weights/*_A2_FCN.pth
+weights/*_A2_FPN.pth
+weights/*_A2_ResNet50.pth
+weights/*_A2_DenseNet121.pth
+weights/*_A2_EfficientNetB0.pth
+
+# Keep assets ignored except lightweight architecture/ablation figures shown in Tab 2
+assets/*
+!assets/paper_figs/
+assets/paper_figs/*
+!assets/paper_figs/fig_leafgate_architecture.png
+!assets/paper_figs/fig_bonus_gradcam_comparison.png
+!assets/paper_figs/fig_bonus_training_curves.png

@@ -4,7 +4,7 @@ project:
   course: "CPCS-432 Artificial Intelligence (II)"
   institution: "King Abdulaziz University"
   instructor: "Dr. Arwa Basbrain"
-  contribution_option: "Option 2 - Multi-Model Framework"
+  contribution_option: "Option 1 (Bonus: LeafGate-EfficientNet) + Option 2 (Multi-Model Framework)"
 
 paths:
   weights_dir: "weights"
@@ -13,6 +13,7 @@ paths:
   plantseg_table_csv: "data_splits/tomato_plantseg_table.csv"
   plantseg_boxes_csv: "data_splits/tomato_plantseg_boxes.csv"
   option2_results: "option2_results.json"
+  bonus_ablation_results: "bonus_ablation_results.json"
   verified_metrics: "verified_metrics.json"
 
 validation:
@@ -30,6 +31,15 @@ classes:
     - "septoria_leaf_spot"
     - "yellow_leaf_curl_virus"
 
+proposed_bonus:
+  model_key: "leafgate_efficientnet"
+  display_name: "LeafGate-EfficientNet (Bonus Option 1)"
+  member: "Group 10 (All 4 Members)"
+  input_size: 224
+  dropout: 0.4
+  weight_file: "leafgate_efficientnet_best.pth"
+  vanilla_ablation_file: "vanilla_efficientnet_b0_ablation.pth"
+
 classification:
   a2_models:
     efficientnet_b0:
@@ -38,6 +48,7 @@ classification:
       input_size: 224
       dropout: 0.4
       weight_file: "cls_efficientnet_b0.pth"
+      alternate_weight_files: ["RenadAlmadani_A2_EfficientNetB0.pth"]
       gradcam_supported: true
     densenet121:
       display_name: "DenseNet121"
@@ -45,6 +56,7 @@ classification:
       input_size: 224
       dropout: 0.4
       weight_file: "cls_densenet121.pth"
+      alternate_weight_files: ["AishaMughrbil_A2_DenseNet121.pth"]
       gradcam_supported: true
     resnet50:
       display_name: "ResNet50"
@@ -52,6 +64,7 @@ classification:
       input_size: 224
       dropout: 0.4
       weight_file: "cls_resnet50.pth"
+      alternate_weight_files: ["JanaAlsaaq_A2_ResNet50.pth"]
       gradcam_supported: true
     mobilenet_v2:
       display_name: "MobileNetV2"
@@ -59,6 +72,7 @@ classification:
       input_size: 128
       dropout: 0.5
       weight_file: "cls_mobilenet_v2.pth"
+      alternate_weight_files: ["LayalMazi_A2_MobileNetV2.pth"]
       gradcam_supported: true
   a1_cnn_models:
     cnn_with_dropout:
@@ -101,26 +115,30 @@ classification:
 detection:
   default_conf_threshold: 0.25
   models:
-    faster_rcnn:
-      display_name: "Faster R-CNN (ResNet50-FPN)"
-      member: "Renad Almadani"
-      input_size: 640
-      weight_file: "det_faster_rcnn.pth"
     yolov8n:
       display_name: "YOLOv8n"
       member: "Layal Mazi"
       input_size: 640
       weight_file: "det_yolov8n.pt"
+      alternate_weight_files: ["yolov8n_best.pt", "LayalMazi_A2_YOLOv8n.pt"]
+    faster_rcnn:
+      display_name: "Faster R-CNN (ResNet50-FPN)"
+      member: "Renad Almadani"
+      input_size: 640
+      weight_file: "det_faster_rcnn.pth"
+      alternate_weight_files: ["RenadAlmadani_A2_FasterRCNN.pth"]
     retinanet:
       display_name: "RetinaNet (ResNet50-FPN v2)"
       member: "Jana Alsaaq"
       input_size: 640
       weight_file: "det_retinanet.pth"
+      alternate_weight_files: ["JanaAlsaaq_A2_RetinaNet.pth"]
     ssd300:
       display_name: "SSD300 (VGG16)"
       member: "Aisha Mughrbil"
       input_size: 300
       weight_file: "det_ssd300.pth"
+      alternate_weight_files: ["AishaMughrbil_A2_SSD300.pth"]
 
 segmentation:
   default_mask_threshold: 0.50
@@ -130,21 +148,25 @@ segmentation:
       member: "Layal Mazi"
       input_size: 512
       weight_file: "seg_unet_resnet34.pth"
+      alternate_weight_files: ["unet_best.pt", "LayalMazi_A2_UNet.pt"]
     deeplabv3plus_resnet50:
       display_name: "DeepLabV3+ (ResNet50)"
       member: "Renad Almadani"
       input_size: 512
       weight_file: "seg_deeplabv3plus_resnet50.pth"
+      alternate_weight_files: ["RenadAlmadani_A2_DeepLabV3Plus.pth"]
     fcn_resnet50:
       display_name: "FCN (ResNet50)"
       member: "Jana Alsaaq"
       input_size: 256
       weight_file: "seg_fcn_resnet50.pth"
+      alternate_weight_files: ["JanaAlsaaq_A2_FCN.pth"]
     fpn_resnet34:
       display_name: "FPN (ResNet34)"
       member: "Aisha Mughrbil"
       input_size: 256
       weight_file: "seg_fpn_resnet34.pth"
+      alternate_weight_files: ["AishaMughrbil_A2_FPN.pth"]
 
 option2:
   ensemble_config_file: "option2_ensemble_config.json"

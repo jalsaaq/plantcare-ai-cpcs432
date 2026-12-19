@@ -13,13 +13,15 @@ from PIL import Image
 from pipeline.classify import ClassificationManager
 from pipeline.detect import DetectionManager
 from pipeline.fusion import Option2FusionManager
-from pipeline.gradcam import generate_gradcam
+from pipeline.gradcam import generate_gradcam, generate_side_by_side_gradcam
 from pipeline.segment import SegmentationManager
 from pipeline.utils import limit_image_size, load_config, open_image_bounded
 
 
 class PlantCarePipeline:
-    """Loads all models once and runs classification, Option 2 fusion, Grad-CAM, detection, and segmentation."""
+    """Loads all models once and runs Bonus LeafGate-EfficientNet, A1/A2 classification,
+    Option 2 fusion, side-by-side Grad-CAM, PlantSeg detection, and lesion segmentation.
+    """
 
     def __init__(self, config_path: str | Path | None = None) -> None:
         if config_path is None:
@@ -36,8 +38,12 @@ class PlantCarePipeline:
         self.segmenter = SegmentationManager(self.config, self.base_dir)
 
     def get_weight_status(self) -> dict[str, dict[str, str]]:
-        """Report which models have local weights vs. pending Colab export."""
+        """Report exact active checkpoint status for every module (zero hidden fallbacks)."""
         return {
+            "bonus_option1_leafgate": {
+                "leafgate_efficientnet": self.classifier.leafgate_status,
+                "vanilla_ablation_baseline": self.classifier.vanilla_ablation_status,
+            },
             "a2_classifiers": dict(self.classifier.a2_status),
             "a1_cnns": dict(self.classifier.a1_cnn_status),
             "a1_classical": dict(self.classifier.a1_classical_status),
@@ -58,7 +64,7 @@ class PlantCarePipeline:
         mask_threshold: float | None = None,
         allow_preview_fallback: bool = True,
     ) -> dict[str, Any]:
-        """Single entry point returning predictions, Option 2 outputs, overlays, and timing."""
+        """Single entry point returning predictions, Bonus LeafGate, Option 2, overlays, and timing."""
         t_start = time.perf_counter()
 
         if isinstance(image, (str, Path)):
@@ -70,20 +76,31 @@ class PlantCarePipeline:
         else:
             raise TypeError("image must be a PIL.Image, numpy.ndarray, or file path.")
 
-        active_tasks = set(tasks) if tasks is not None else {"classification", "fusion", "gradcam", "detection", "segmentation"}
+        active_tasks = (
+            set(tasks)
+            if tasks is not None
+            else {"bonus_leafgate", "classification", "fusion", "gradcam", "detection", "segmentation"}
+        )
         conf_th = conf_threshold if conf_threshold is not None else float(self.config["detection"]["default_conf_threshold"])
         mask_th = mask_threshold if mask_threshold is not None else float(self.config["segmentation"]["default_mask_threshold"])
 
         timing_ms: dict[str, float] = {}
         out: dict[str, Any] = {
             "image_size": [pil_img.width, pil_img.height],
+            "leafgate": None,
             "classification": [],
             "option2": {},
             "gradcam": None,
+            "gradcam_comparison": None,
             "detection": {},
             "segmentation": {},
             "timing_ms": timing_ms,
         }
+
+        if "bonus_leafgate" in active_tasks:
+            lg_res = self.classifier.predict_leafgate(pil_img)
+            out["leafgate"] = lg_res
+            timing_ms["leafgate_ms"] = round(lg_res["inference_ms"], 2)
 
         if "classification" in active_tasks or "fusion" in active_tasks:
             t0 = time.perf_counter()
@@ -102,17 +119,33 @@ class PlantCarePipeline:
                     "feature_fusion": feat_fus,
                 }
 
-        if "gradcam" in active_tasks and gradcam_model in self.classifier.a2_models:
-            spec = self.config["classification"]["a2_models"][gradcam_model]
-            gcam = generate_gradcam(
-                gradcam_model,
-                self.classifier.a2_models[gradcam_model],
-                pil_img,
-                input_size=spec["input_size"],
-                class_names=self.config["classes"]["binary"],
-            )
-            out["gradcam"] = gcam
-            timing_ms["gradcam_ms"] = round(gcam["inference_ms"], 2)
+        if "gradcam" in active_tasks:
+            # Side-by-side Vanilla EfficientNetB0 vs. LeafGate-EfficientNet Grad-CAM
+            van_model = self.classifier.vanilla_ablation_model or self.classifier.a2_models.get("efficientnet_b0")
+            if van_model is not None:
+                cmp_res = generate_side_by_side_gradcam(
+                    van_model,
+                    self.classifier.leafgate_model,
+                    pil_img,
+                    class_names=self.config["classes"]["binary"],
+                )
+                out["gradcam_comparison"] = cmp_res
+                timing_ms["gradcam_ms"] = round(cmp_res["total_ms"], 2)
+
+            if gradcam_model in self.classifier.a2_models:
+                if gradcam_model == "efficientnet_b0" and out["gradcam_comparison"] is not None:
+                    out["gradcam"] = out["gradcam_comparison"]["vanilla"]
+                else:
+                    spec = self.config["classification"]["a2_models"][gradcam_model]
+                    gcam = generate_gradcam(
+                        gradcam_model,
+                        self.classifier.a2_models[gradcam_model],
+                        pil_img,
+                        input_size=spec["input_size"],
+                        class_names=self.config["classes"]["binary"],
+                    )
+                    out["gradcam"] = gcam
+                    timing_ms["gradcam_ms"] = round(timing_ms.get("gradcam_ms", 0.0) + gcam["inference_ms"], 2)
 
         if "detection" in active_tasks:
             t0 = time.perf_counter()
