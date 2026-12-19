@@ -396,6 +396,16 @@ def main() -> None:
                             st.info("LeafGate-EfficientNet Grad-CAM displays when `leafgate_efficientnet_best.pth` is loaded.")
 
                     st.subheader("PlantSeg lesion detection and segmentation")
+                    is_cloud_lightweight = any(
+                        not pipeline.detector.is_trained_available(k) for k in det_keys
+                    ) or any(
+                        not pipeline.segmenter.is_trained_available(k) for k in seg_keys
+                    )
+                    if is_cloud_lightweight:
+                        st.caption(
+                            "Cloud mode (1 GB RAM cap): all classifiers, LeafGate-EfficientNet, Grad-CAM, and YOLOv8n run live here; "
+                            "heavy 93–166 MB PlantSeg checkpoints run live locally (shown in the demo video) and use HSV preview on Cloud."
+                        )
                     loc_cols = st.columns(2)
                     with loc_cols[0]:
                         det_out = res.get("detection", {}).get(det_model)
