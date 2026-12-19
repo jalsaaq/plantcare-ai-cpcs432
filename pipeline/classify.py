@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import pickle
 import re
 import time
 from pathlib import Path
@@ -176,15 +177,23 @@ def load_a2_classifier_low_mem(
         hub_dir = Path(torch.hub.get_dir()) / "checkpoints"
         hub_dir.mkdir(parents=True, exist_ok=True)
         cached = hub_dir / w_enum.url.split("/")[-1]
-        if not cached.exists():
+        if not cached.exists() or cached.stat().st_size < 1024:
+            cached.unlink(missing_ok=True)
             torch.hub.download_url_to_file(w_enum.url, str(cached), progress=False)
 
         with torch.device("meta"):
             model = build_a2_classifier(model_key, dropout=dropout, pretrained_backbone=False)
         try:
             sd = torch.load(cached, map_location="cpu", weights_only=True, mmap=True)
-        except RuntimeError:
-            sd = torch.load(cached, map_location="cpu", weights_only=True, mmap=False)
+        except (RuntimeError, pickle.UnpicklingError, EOFError, OSError):
+            try:
+                # Legacy torchvision checkpoints (e.g., densenet121) use non-zip pickle format
+                sd = torch.load(cached, map_location="cpu", weights_only=False)
+            except (RuntimeError, pickle.UnpicklingError, EOFError, OSError):
+                # Re-download once if a previous run left a partial/corrupted cache file
+                cached.unlink(missing_ok=True)
+                torch.hub.download_url_to_file(w_enum.url, str(cached), progress=False)
+                sd = torch.load(cached, map_location="cpu", weights_only=False)
         if model_key == "densenet121":
             sd = _normalize_densenet_keys(sd)
         head_prefix = "fc." if model_key == "resnet50" else "classifier."
