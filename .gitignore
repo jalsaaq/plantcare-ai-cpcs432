@@ -1,12 +1,33 @@
+# Python, virtual environments, and caches
 .venv/
+venv/
+env/
+.env
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Local experiment outputs, temporary checkpoints, and caches
 Final_Submission_Dec19/
 Drive_Ready_Submission/
 _private_notes/
 data_cache/
-.DS_Store
+runs/
+wandb/
+mlruns/
 *.tmp
+*.bak
+*.ckpt
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
 
 # Local presentation, paper generation scripts, and notes
 Speaking_Script_and_QA.md

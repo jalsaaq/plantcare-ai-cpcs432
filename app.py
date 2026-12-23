@@ -415,13 +415,27 @@ def main() -> None:
                     with loc_cols[0]:
                         det_out = res.get("detection", {}).get(det_model)
                         if det_out:
-                            badge = f"Trained weights ({det_out['weight_file']})" if not det_out["is_fallback_preview"] else "HSV color preview (heavy .pth archived in Drive)"
+                            is_trained_det = det_out.get("weight_status") == "loaded_trained"
+                            if is_trained_det:
+                                badge = f"Trained weights ({det_out['weight_file']})"
+                            elif det_out.get("is_fallback_preview"):
+                                badge = "HSV color preview (heavy .pth absent)"
+                            else:
+                                badge = f"Weights absent ({det_out['weight_file']}) · preview disabled"
                             st.image(
                                 det_out["overlay_image"],
                                 caption=f"{det_out['name']}: {det_out['num_boxes']} box(es) · {det_out['inference_ms']:.0f} ms · {badge}",
                                 alt=f"Object detection overlay from {det_out['name']} with {det_out['num_boxes']} bounding boxes",
                                 width="stretch",
                             )
+                            if not is_trained_det:
+                                fb_msg = det_out.get("fallback_message") or (
+                                    f"Optional heavy PlantSeg weights `weights/{det_out['weight_file']}` are not present locally."
+                                )
+                                if det_out.get("is_fallback_preview"):
+                                    st.info(fb_msg, icon=":material/info:")
+                                else:
+                                    st.warning(fb_msg, icon=":material/warning:")
                             if det_out["boxes"]:
                                 det_df = pd.DataFrame([
                                     {
@@ -443,13 +457,27 @@ def main() -> None:
                     with loc_cols[1]:
                         seg_out = res.get("segmentation", {}).get(seg_model)
                         if seg_out:
-                            badge = f"Trained weights ({seg_out['weight_file']})" if not seg_out["is_fallback_preview"] else "HSV mask preview (heavy .pth archived in Drive)"
+                            is_trained_seg = seg_out.get("weight_status") == "loaded_trained"
+                            if is_trained_seg:
+                                badge = f"Trained weights ({seg_out['weight_file']})"
+                            elif seg_out.get("is_fallback_preview"):
+                                badge = "HSV mask preview (heavy .pth absent)"
+                            else:
+                                badge = f"Weights absent ({seg_out['weight_file']}) · preview disabled"
                             st.image(
                                 seg_out["overlay_image"],
                                 caption=f"{seg_out['name']}: {seg_out['lesion_area_pct']:.1f}% lesion area · {seg_out['inference_ms']:.0f} ms · {badge}",
                                 alt=f"Binary lesion segmentation overlay from {seg_out['name']} marking {seg_out['lesion_area_pct']:.1f} percent of pixels",
                                 width="stretch",
                             )
+                            if not is_trained_seg:
+                                fb_msg = seg_out.get("fallback_message") or (
+                                    f"Optional heavy PlantSeg weights `weights/{seg_out['weight_file']}` are not present locally."
+                                )
+                                if seg_out.get("is_fallback_preview"):
+                                    st.info(fb_msg, icon=":material/info:")
+                                else:
+                                    st.warning(fb_msg, icon=":material/warning:")
                         else:
                             st.info("Segmentation task disabled in the sidebar.")
 

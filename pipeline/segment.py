@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import importlib.util
 import time
 from pathlib import Path
 from typing import Any
@@ -95,13 +96,35 @@ class SegmentationManager:
 
     def _scan_weights(self) -> None:
         seg_cfg = self.config["segmentation"]["models"]
+        has_smp = importlib.util.find_spec("segmentation_models_pytorch") is not None
         for key, spec in seg_cfg.items():
             wpath = self._resolve_weight_path(spec)
             if wpath is None:
                 self.status[key] = "drive_archive_only"
             else:
                 self.weight_paths[key] = wpath
-                self.status[key] = "ready_drop_in"
+                if key != "fcn_resnet50" and not has_smp:
+                    self.status[key] = "missing_smp_pkg"
+                else:
+                    self.status[key] = "ready_drop_in"
+
+    def _build_fallback_message(self, key: str, spec: dict[str, Any], allow_preview_fallback: bool) -> str:
+        st_code = self.status.get(key, "drive_archive_only")
+        if st_code == "missing_smp_pkg":
+            return (
+                f"Optional package `segmentation-models-pytorch` is not installed; install it "
+                f"(`pip install segmentation-models-pytorch`) to run trained {spec['display_name']} inference."
+            )
+        wfile = spec["weight_file"]
+        if allow_preview_fallback:
+            return (
+                f"Optional heavy PlantSeg checkpoint `weights/{wfile}` is not present locally. "
+                f"Showing an HSV mask preview; drop the trained `.pth` checkpoint into `weights/` for live {spec['display_name']} inference."
+            )
+        return (
+            f"Optional heavy PlantSeg checkpoint `weights/{wfile}` is not present locally and HSV preview fallback is disabled. "
+            f"Drop the trained `.pth` checkpoint into `weights/` to run live {spec['display_name']} inference."
+        )
 
     def _ensure_loaded(self, key: str) -> bool:
         if key in self.models:
@@ -173,6 +196,7 @@ class SegmentationManager:
                     "weight_status": "loaded_trained",
                     "weight_file": self.weight_paths[key].name,
                     "is_fallback_preview": False,
+                    "fallback_message": "",
                     "mask": mask,
                     "lesion_area_pct": round(lesion_pct, 2),
                     "overlay_image": vis,
@@ -189,6 +213,7 @@ class SegmentationManager:
                     "weight_status": self.status.get(key, "drive_archive_only"),
                     "weight_file": spec["weight_file"],
                     "is_fallback_preview": allow_preview_fallback,
+                    "fallback_message": self._build_fallback_message(key, spec, allow_preview_fallback),
                     "mask": mask,
                     "lesion_area_pct": round(lesion_pct, 2),
                     "overlay_image": vis,

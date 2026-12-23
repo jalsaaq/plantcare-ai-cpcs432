@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import importlib.util
 import time
 from pathlib import Path
 from typing import Any
@@ -137,16 +138,29 @@ class DetectionManager:
                 self.status[key] = "drive_archive_only"
                 continue
             self.weight_paths[key] = wpath
-            if key == "yolov8n":
-                try:
-                    from ultralytics import YOLO
-                    self.models[key] = YOLO(str(wpath))
-                    self.status[key] = "loaded_trained"
-                except ImportError:
-                    self.status[key] = "missing_ultralytics_pkg"
-            else:
-                # Heavy torchvision detector present on disk -> lazy-load on demand to keep startup RAM low
-                self.status[key] = "ready_drop_in"
+            if key == "yolov8n" and importlib.util.find_spec("ultralytics") is None:
+                self.status[key] = "missing_ultralytics_pkg"
+                continue
+            # Lazy-load detectors on first inference to keep startup latency and RAM minimal
+            self.status[key] = "ready_drop_in"
+
+    def _build_fallback_message(self, key: str, spec: dict[str, Any], allow_preview_fallback: bool) -> str:
+        st_code = self.status.get(key, "drive_archive_only")
+        if st_code == "missing_ultralytics_pkg":
+            return (
+                f"Optional package `ultralytics` is not installed; install it (`pip install ultralytics`) "
+                f"to run trained {spec['display_name']} inference."
+            )
+        wfile = spec["weight_file"]
+        if allow_preview_fallback:
+            return (
+                f"Optional heavy PlantSeg checkpoint `weights/{wfile}` is not present locally. "
+                f"Showing an HSV color-threshold preview; drop the trained `.pth` checkpoint into `weights/` for live {spec['display_name']} inference."
+            )
+        return (
+            f"Optional heavy PlantSeg checkpoint `weights/{wfile}` is not present locally and HSV preview fallback is disabled. "
+            f"Drop the trained `.pth` checkpoint into `weights/` to run live {spec['display_name']} inference."
+        )
 
     def _ensure_loaded(self, key: str) -> bool:
         if key in self.models:
@@ -211,6 +225,7 @@ class DetectionManager:
                     "weight_status": "loaded_trained",
                     "weight_file": self.weight_paths[key].name,
                     "is_fallback_preview": False,
+                    "fallback_message": "",
                     "boxes": boxes,
                     "num_boxes": len(boxes),
                     "overlay_image": vis,
@@ -226,6 +241,7 @@ class DetectionManager:
                     "weight_status": self.status.get(key, "drive_archive_only"),
                     "weight_file": spec["weight_file"],
                     "is_fallback_preview": allow_preview_fallback,
+                    "fallback_message": self._build_fallback_message(key, spec, allow_preview_fallback),
                     "boxes": boxes,
                     "num_boxes": len(boxes),
                     "overlay_image": vis,
